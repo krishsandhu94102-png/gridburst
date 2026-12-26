@@ -138,6 +138,9 @@ public class MainActivity extends Activity {
         private final int[][] board = new int[N][N];   // 0 = empty, else color
         private final int[][][] pieces = new int[3][][];
         private final int[] pieceColors = new int[3];
+        private final boolean[][] cracker = new boolean[N][N];
+        private final int[] pieceCracker = new int[3];   // which cell holds a patakha, or -1
+        private int blownExtra;
 
         private boolean menu = true, gameOver;
         private int mode, stage, swaps, combo;
@@ -159,7 +162,10 @@ public class MainActivity extends Activity {
         private void start(int newMode) {
             mode = newMode;
             for (int r = 0; r < N; r++)
-                for (int c = 0; c < N; c++) board[r][c] = 0;
+                for (int c = 0; c < N; c++) {
+                    board[r][c] = 0;
+                    cracker[r][c] = false;
+                }
             score = 0;
             combo = 0;
             stage = 1;
@@ -184,6 +190,9 @@ public class MainActivity extends Activity {
 
             int pool = SHAPES.length;
             if (mode == STAGE) pool = Math.min(SHAPES.length, 14 + stage * 3);
+
+            for (int i = 0; i < 3; i++)
+                if (change[i]) pieceCracker[i] = random.nextInt(7) == 0 ? 0 : -1;
 
             // Most of the time, pick pieces that reward careful placing
             if (random.nextInt(100) < 65) {
@@ -306,6 +315,10 @@ public class MainActivity extends Activity {
             int[][] p = pieces[dragging];
             for (int[] b : p) board[row + b[0]][col + b[1]] = pieceColors[dragging];
             score += p.length * 10;
+            if (pieceCracker[dragging] >= 0) {
+                int[] b = p[pieceCracker[dragging]];
+                cracker[row + b[0]][col + b[1]] = true;
+            }
             pieces[dragging] = null;
             performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
 
@@ -316,6 +329,10 @@ public class MainActivity extends Activity {
                 // Points grow with every combo, with no upper limit
                 long bonus = 100L * lines * lines * combo;
                 String word = lines >= 3 ? "Dhamaka!" : lines == 2 ? "Kamaal!" : "Badhiya!";
+                if (blownExtra > 0) {
+                    bonus += 150L * blownExtra * combo;
+                    word = "Patakha!";
+                }
                 boolean allClear = isEmpty();
                 if (allClear) {
                     bonus += 3000L * combo;
@@ -337,7 +354,7 @@ public class MainActivity extends Activity {
                 swaps++;
                 previousTarget = target;
                 while (target <= score) target += 1000 + stage * 500L;
-                show("Stage " + stage, "+1 swap inaam");
+                show("Padaav " + stage, "+1 swap inaam");
             }
 
             if (score > best) {
@@ -366,13 +383,33 @@ public class MainActivity extends Activity {
                 if (fullRow[i]) lines++;
                 if (fullCol[i]) lines++;
             }
+            boolean[][] gone = new boolean[N][N];
+            ArrayList<int[]> queue = new ArrayList<>();
             for (int r = 0; r < N; r++) {
                 for (int c = 0; c < N; c++) {
                     if (!fullRow[r] && !fullCol[c]) continue;
-                    burst(r, c, board[r][c]);
-                    flashes.add(new int[]{r, c});
-                    board[r][c] = 0;
+                    gone[r][c] = true;
+                    queue.add(new int[]{r, c});
                 }
+            }
+            blownExtra = 0;
+            for (int i = 0; i < queue.size(); i++) {
+                int[] q = queue.get(i);
+                if (!cracker[q[0]][q[1]]) continue;
+                for (int r = Math.max(0, q[0] - 1); r <= Math.min(N - 1, q[0] + 1); r++) {
+                    for (int c = Math.max(0, q[1] - 1); c <= Math.min(N - 1, q[1] + 1); c++) {
+                        if (gone[r][c] || board[r][c] == 0) continue;
+                        gone[r][c] = true;
+                        blownExtra++;
+                        queue.add(new int[]{r, c});
+                    }
+                }
+            }
+            for (int[] q : queue) {
+                burst(q[0], q[1], board[q[0]][q[1]]);
+                flashes.add(q);
+                board[q[0]][q[1]] = 0;
+                cracker[q[0]][q[1]] = false;
             }
             return lines;
         }
@@ -410,9 +447,13 @@ public class MainActivity extends Activity {
         @Override
         protected void onDraw(Canvas canvas) {
             float w = getWidth(), h = getHeight();
-            paint.setShader(new LinearGradient(0, 0, 0, h, 0xFF2B1B4A, 0xFF0E1B2B, Shader.TileMode.CLAMP));
+            paint.setShader(new LinearGradient(0, 0, 0, h, 0xFF050718, 0xFF3A1430, Shader.TileMode.CLAMP));
             canvas.drawRect(0, 0, w, h, paint);
             paint.setShader(null);
+            Random stars = new Random(42);
+            paint.setColor(0x66FFFFFF);
+            for (int i = 0; i < 70; i++)
+                canvas.drawCircle(stars.nextFloat() * w, stars.nextFloat() * h, 1 + stars.nextFloat() * 2.5f, paint);
 
             canvas.save();
             if (shake > 1) {
@@ -437,7 +478,7 @@ public class MainActivity extends Activity {
                 float left = w * 0.2f, right = w * 0.8f, top = boardTop - cell * 0.8f;
                 round(canvas, left, top, right, top + cell * 0.45f, 0xFF1A1430);
                 if (done > 0) round(canvas, left, top, left + (right - left) * done, top + cell * 0.45f, 0xFF35D0C0);
-                text(canvas, "Stage " + stage + "  •  Lakshya " + target, w / 2f, top + cell * 0.36f, cell * 0.32f, 0xFFFFFFFF);
+                text(canvas, "Padaav " + stage + "  •  Lakshya " + target, w / 2f, top + cell * 0.36f, cell * 0.32f, 0xFFFFFFFF);
             }
 
             round(canvas, boardLeft - cell * 0.1f, boardTop - cell * 0.1f,
@@ -446,7 +487,10 @@ public class MainActivity extends Activity {
                 for (int c = 0; c < N; c++) {
                     float x = boardLeft + c * cell, y = boardTop + r * cell;
                     if (board[r][c] == 0) round(canvas, x + 2, y + 2, x + cell - 2, y + cell - 2, 0xFF17132B);
-                    else gem(canvas, x, y, cell, board[r][c]);
+                    else {
+                        gem(canvas, x, y, cell, board[r][c]);
+                        if (cracker[r][c]) mark(canvas, x, y, cell);
+                    }
                 }
             }
 
@@ -455,6 +499,10 @@ public class MainActivity extends Activity {
                 float small = cell * 0.45f, slot = w / 3f;
                 float x = slot * i + (slot - width(pieces[i]) * small) / 2f;
                 drawPiece(canvas, pieces[i], x, trayTop, small, pieceColors[i]);
+                if (pieceCracker[i] >= 0) {
+                    int[] b = pieces[i][pieceCracker[i]];
+                    mark(canvas, x + b[1] * small, trayTop + b[0] * small, small);
+                }
             }
 
             button(canvas, w / 2f, swapY, cell * 3.2f, cell * 0.9f,
@@ -477,13 +525,13 @@ public class MainActivity extends Activity {
         }
 
         private void drawMenu(Canvas canvas, float w, float h) {
-            text(canvas, "GRIDBURST", w / 2f, h * 0.28f, w * 0.13f, 0xFFFFFFFF);
+            text(canvas, "PATAKHA GRID", w / 2f, h * 0.28f, w * 0.11f, 0xFFFFFFFF);
             for (int i = 0; i < COLORS.length; i++) {
                 float s = w * 0.09f;
                 gem(canvas, w / 2f - s * COLORS.length / 2f + i * s, h * 0.32f, s, COLORS[i]);
             }
-            button(canvas, w / 2f, h * 0.52f, w * 0.62f, h * 0.08f, 0xFF2AA89B, "Classic");
-            button(canvas, w / 2f, h * 0.64f, w * 0.62f, h * 0.08f, 0xFFE0577F, "Stage");
+            button(canvas, w / 2f, h * 0.52f, w * 0.62f, h * 0.08f, 0xFF2AA89B, "Anant");
+            button(canvas, w / 2f, h * 0.64f, w * 0.62f, h * 0.08f, 0xFFE0577F, "Safar");
         }
 
         private void drawDragged(Canvas canvas) {
@@ -512,6 +560,10 @@ public class MainActivity extends Activity {
                           (color & 0x00FFFFFF) | 0x55000000);
             }
             drawPiece(canvas, p, left, top, cell, color);
+            if (pieceCracker[dragging] >= 0) {
+                int[] b = p[pieceCracker[dragging]];
+                mark(canvas, left + b[1] * cell, top + b[0] * cell, cell);
+            }
         }
 
         private void drawEffects(Canvas canvas, float w) {
@@ -589,6 +641,16 @@ public class MainActivity extends Activity {
             canvas.drawRoundRect(rect, size * 0.3f, size * 0.3f, paint);
             paint.setColor((color >>> 24) == 0xFF ? 0x66FFFFFF : 0x22FFFFFF);
             canvas.drawCircle(x + size * 0.34f, y + size * 0.32f, size * 0.12f, paint);
+        }
+
+        // A patakha: dark shell with a fuse and a spark
+        private void mark(Canvas canvas, float x, float y, float size) {
+            paint.setColor(0xFF2A1420);
+            canvas.drawCircle(x + size * 0.48f, y + size * 0.58f, size * 0.24f, paint);
+            paint.setStrokeWidth(size * 0.07f);
+            canvas.drawLine(x + size * 0.56f, y + size * 0.4f, x + size * 0.7f, y + size * 0.24f, paint);
+            paint.setColor(0xFFFFF27A);
+            canvas.drawCircle(x + size * 0.72f, y + size * 0.22f, size * 0.1f, paint);
         }
 
         private void drawPiece(Canvas canvas, int[][] p, float x, float y, float size, int color) {
