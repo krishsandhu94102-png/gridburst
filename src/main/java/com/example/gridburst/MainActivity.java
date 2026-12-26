@@ -4,13 +4,21 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Canvas;
-import android.graphics.Color;
+import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.RectF;
+import android.graphics.Shader;
+import android.graphics.Typeface;
+import android.media.AudioManager;
+import android.media.ToneGenerator;
 import android.os.Bundle;
+import android.os.SystemClock;
+import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
 
+import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.Random;
 
 public class MainActivity extends Activity {
@@ -18,141 +26,390 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        setVolumeControlStream(AudioManager.STREAM_MUSIC);
         setContentView(new GameView(this));
+    }
+
+    static class Spark {
+        float x, y, vx, vy, life = 1f;
+        int color;
     }
 
     static class GameView extends View {
         private static final int N = 8;
+        private static final int CLASSIC = 0, STAGE = 1;
 
-        // Each shape is a list of {row, column} cells
+        // Each shape is a list of {row, column} cells. Easier shapes come first.
         private static final int[][][] SHAPES = {
             {{0,0}},
-            {{0,0},{0,1}},
-            {{0,0},{1,0}},
-            {{0,0},{0,1},{0,2}},
-            {{0,0},{1,0},{2,0}},
-            {{0,0},{0,1},{0,2},{0,3}},
-            {{0,0},{1,0},{2,0},{3,0}},
+            {{0,0},{0,1}}, {{0,0},{1,0}},
+            {{0,0},{0,1},{0,2}}, {{0,0},{1,0},{2,0}},
             {{0,0},{0,1},{1,0},{1,1}},
-            {{0,0},{1,0},{1,1}},
-            {{0,1},{1,0},{1,1}},
-            {{0,0},{0,1},{1,0}},
-            {{0,0},{0,1},{1,1}},
-            {{0,0},{0,1},{0,2},{1,1}},
-            {{0,1},{1,0},{1,1},{1,2}},
-            {{0,0},{0,1},{1,1},{1,2}},
-            {{0,1},{0,2},{1,0},{1,1}},
+            {{0,0},{1,0},{1,1}}, {{0,1},{1,0},{1,1}}, {{0,0},{0,1},{1,0}}, {{0,0},{0,1},{1,1}},
+            {{0,0},{0,1},{0,2},{0,3}}, {{0,0},{1,0},{2,0},{3,0}},
+            {{0,0},{0,1},{0,2},{1,0},{1,1},{1,2}}, {{0,0},{0,1},{1,0},{1,1},{2,0},{2,1}},
+            {{0,0},{0,1},{0,2},{1,1}}, {{0,1},{1,0},{1,1},{1,2}},
+            {{0,0},{1,0},{2,0},{2,1}}, {{0,1},{1,1},{2,0},{2,1}},
+            {{0,0},{0,1},{1,1},{1,2}}, {{0,1},{0,2},{1,0},{1,1}},
+            {{0,0},{0,1},{0,2},{0,3},{0,4}}, {{0,0},{1,0},{2,0},{3,0},{4,0}},
+            {{0,0},{0,1},{0,2},{1,0},{2,0}}, {{0,0},{0,1},{0,2},{1,2},{2,2}},
+            {{0,0},{1,1},{2,2}}, {{0,2},{1,1},{2,0}},
             {{0,0},{0,1},{0,2},{1,0},{1,1},{1,2},{2,0},{2,1},{2,2}}
         };
 
         private static final int[] COLORS = {
-            0xFFFF6B6B, 0xFFFFC145, 0xFF3DDC97, 0xFF4EA8FF, 0xFFB388FF
+            0xFFFF5C8A, 0xFFFF9F45, 0xFFE9D94A, 0xFF4FD67A, 0xFF35D0C0, 0xFFB07CFF
         };
 
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF rect = new RectF();
         private final Random random = new Random();
         private final SharedPreferences prefs;
+        private final ArrayList<Spark> sparks = new ArrayList<>();
+        private ToneGenerator tone;
 
         private final int[][] board = new int[N][N];   // 0 = empty, else color
         private final int[][][] pieces = new int[3][][];
         private final int[] pieceColors = new int[3];
 
-        private int score, best;
-        private boolean gameOver;
+        private boolean menu = true, gameOver;
+        private int mode, score, best, stage, target, previousTarget, swaps, combo;
         private int dragging = -1;
         private float dragX, dragY;
-        private float cell, boardLeft, boardTop, trayTop;
+        private float cell, boardLeft, boardTop, trayTop, swapY;
+
+        private String banner = "", subBanner = "";
+        private long bannerStart;
 
         GameView(Context context) {
             super(context);
             prefs = context.getSharedPreferences("gridburst", Context.MODE_PRIVATE);
-            best = prefs.getInt("best", 0);
-            newGame();
-        }
-
-        private void newGame() {
-            for (int r = 0; r < N; r++)
-                for (int c = 0; c < N; c++) board[r][c] = 0;
-            score = 0;
-            gameOver = false;
-            dragging = -1;
-            dealPieces();
-            invalidate();
-        }
-
-        private void dealPieces() {
-            for (int i = 0; i < 3; i++) {
-                pieces[i] = SHAPES[random.nextInt(SHAPES.length)];
-                pieceColors[i] = COLORS[random.nextInt(COLORS.length)];
+            try {
+                tone = new ToneGenerator(AudioManager.STREAM_MUSIC, 55);
+            } catch (RuntimeException e) {
+                tone = null;   // play silently if the phone has no free audio channel
             }
         }
 
+        // ---------- Game logic ----------
+
+        private void start(int newMode) {
+            mode = newMode;
+            for (int r = 0; r < N; r++)
+                for (int c = 0; c < N; c++) board[r][c] = 0;
+            score = 0;
+            combo = 0;
+            stage = 1;
+            previousTarget = 0;
+            target = 150;
+            swaps = 3;
+            best = prefs.getInt("best" + mode, 0);
+            menu = false;
+            gameOver = false;
+            dragging = -1;
+            banner = "";
+            sparks.clear();
+            for (int i = 0; i < 3; i++) pieces[i] = null;
+            deal(true);
+        }
+
+        // Fills empty slots (or replaces the remaining pieces), trying to give at least one that fits
+        private void deal(boolean fillEmpty) {
+            boolean[] change = new boolean[3];
+            for (int i = 0; i < 3; i++) change[i] = fillEmpty || pieces[i] != null;
+
+            int pool = SHAPES.length;
+            if (mode == STAGE) pool = Math.min(SHAPES.length, 14 + stage * 3);
+
+            for (int attempt = 0; attempt < 30; attempt++) {
+                for (int i = 0; i < 3; i++) {
+                    if (!change[i]) continue;
+                    pieces[i] = SHAPES[random.nextInt(pool)];
+                    pieceColors[i] = COLORS[random.nextInt(COLORS.length)];
+                }
+                if (anyMoveLeft()) return;
+            }
+        }
+
+        private boolean fits(int[][] p, int row, int col) {
+            for (int[] b : p) {
+                int r = row + b[0], c = col + b[1];
+                if (r < 0 || r >= N || c < 0 || c >= N || board[r][c] != 0) return false;
+            }
+            return true;
+        }
+
+        private boolean anyMoveLeft() {
+            for (int[][] p : pieces) {
+                if (p == null) continue;
+                for (int r = 0; r < N; r++)
+                    for (int c = 0; c < N; c++)
+                        if (fits(p, r, c)) return true;
+            }
+            return false;
+        }
+
+        private void place(int row, int col) {
+            int[][] p = pieces[dragging];
+            for (int[] b : p) board[row + b[0]][col + b[1]] = pieceColors[dragging];
+            score += p.length;
+            pieces[dragging] = null;
+            performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+
+            int lines = clearLines();
+            if (lines > 0) {
+                combo++;
+                int bonus = 10 * lines * lines + 5 * (combo - 1) * lines;
+                score += bonus;
+                String word = lines >= 3 ? "Dhamaka!" : lines == 2 ? "Kamaal!" : "Badhiya!";
+                show(word, "+" + bonus + (combo > 1 ? "   Combo x" + combo : ""));
+                beep(lines > 1 ? ToneGenerator.TONE_PROP_ACK : ToneGenerator.TONE_PROP_BEEP2, 180);
+            } else {
+                combo = 0;
+                beep(ToneGenerator.TONE_PROP_BEEP, 60);
+            }
+
+            if (mode == STAGE && score >= target) {
+                stage++;
+                swaps++;
+                previousTarget = target;
+                while (target <= score) target += 100 + stage * 50;
+                show("Stage " + stage, "+1 swap inaam");
+            }
+
+            if (score > best) {
+                best = score;
+                prefs.edit().putInt("best" + mode, best).apply();
+            }
+            if (pieces[0] == null && pieces[1] == null && pieces[2] == null) deal(true);
+            checkOver();
+        }
+
+        private void checkOver() {
+            gameOver = !anyMoveLeft() && swaps == 0;
+        }
+
+        private int clearLines() {
+            boolean[] fullRow = new boolean[N];
+            boolean[] fullCol = new boolean[N];
+            int lines = 0;
+            for (int i = 0; i < N; i++) {
+                fullRow[i] = true;
+                fullCol[i] = true;
+                for (int j = 0; j < N; j++) {
+                    if (board[i][j] == 0) fullRow[i] = false;
+                    if (board[j][i] == 0) fullCol[i] = false;
+                }
+                if (fullRow[i]) lines++;
+                if (fullCol[i]) lines++;
+            }
+            for (int r = 0; r < N; r++) {
+                for (int c = 0; c < N; c++) {
+                    if (!fullRow[r] && !fullCol[c]) continue;
+                    burst(r, c, board[r][c]);
+                    board[r][c] = 0;
+                }
+            }
+            return lines;
+        }
+
+        private void burst(int r, int c, int color) {
+            for (int i = 0; i < 5; i++) {
+                Spark s = new Spark();
+                s.x = boardLeft + (c + 0.5f) * cell;
+                s.y = boardTop + (r + 0.5f) * cell;
+                s.vx = (random.nextFloat() - 0.5f) * cell * 0.35f;
+                s.vy = (random.nextFloat() - 0.7f) * cell * 0.35f;
+                s.color = color;
+                sparks.add(s);
+            }
+        }
+
+        private void show(String big, String small) {
+            banner = big;
+            subBanner = small;
+            bannerStart = SystemClock.uptimeMillis();
+        }
+
+        private void beep(int type, int millis) {
+            if (tone != null) tone.startTone(type, millis);
+        }
+
+        // ---------- Drawing ----------
+
         @Override
         protected void onSizeChanged(int w, int h, int oldW, int oldH) {
-            cell = Math.min(w * 0.94f / N, h * 0.58f / N);
+            cell = Math.min(w * 0.94f / N, h * 0.50f / N);
             boardLeft = (w - cell * N) / 2f;
-            boardTop = h * 0.16f;
-            trayTop = boardTop + cell * N + cell * 0.5f;
+            boardTop = h * 0.24f;
+            trayTop = boardTop + cell * N + cell * 0.6f;
+            swapY = Math.min(h - cell * 1.1f, trayTop + cell * 3.4f);
+            paint.setTypeface(Typeface.DEFAULT_BOLD);
         }
 
         @Override
         protected void onDraw(Canvas canvas) {
-            canvas.drawColor(0xFF141A2E);
+            float w = getWidth(), h = getHeight();
+            paint.setShader(new LinearGradient(0, 0, 0, h, 0xFF2B1B4A, 0xFF0E1B2B, Shader.TileMode.CLAMP));
+            canvas.drawRect(0, 0, w, h, paint);
+            paint.setShader(null);
 
-            paint.setTextAlign(Paint.Align.CENTER);
-            paint.setColor(Color.WHITE);
-            paint.setTextSize(cell * 1.1f);
-            canvas.drawText(String.valueOf(score), getWidth() / 2f, boardTop - cell * 0.6f, paint);
-            paint.setTextSize(cell * 0.45f);
-            canvas.drawText("BEST " + best, getWidth() / 2f, boardTop - cell * 1.9f, paint);
+            if (menu) {
+                drawMenu(canvas, w, h);
+                return;
+            }
 
-            for (int r = 0; r < N; r++)
-                for (int c = 0; c < N; c++)
-                    drawCell(canvas, boardLeft + c * cell, boardTop + r * cell, cell,
-                             board[r][c] == 0 ? 0xFF252D47 : board[r][c]);
+            button(canvas, cell * 1.1f, h * 0.07f, cell * 1.8f, cell * 0.8f, 0xFF4A3A6E, "Menu");
+            text(canvas, "BEST " + best, w - cell * 1.5f, h * 0.07f + cell * 0.14f, cell * 0.4f, 0xFFFFD166);
+            text(canvas, String.valueOf(score), w / 2f, boardTop - cell * 1.2f, cell * 1.2f, 0xFFFFFFFF);
+
+            if (mode == STAGE) {
+                float done = (score - previousTarget) / (float) (target - previousTarget);
+                done = Math.max(0, Math.min(1, done));
+                float left = w * 0.2f, right = w * 0.8f, top = boardTop - cell * 0.8f;
+                round(canvas, left, top, right, top + cell * 0.45f, 0xFF1A1430);
+                if (done > 0) round(canvas, left, top, left + (right - left) * done, top + cell * 0.45f, 0xFF35D0C0);
+                text(canvas, "Stage " + stage + "  •  Lakshya " + target, w / 2f, top + cell * 0.36f, cell * 0.32f, 0xFFFFFFFF);
+            }
+
+            round(canvas, boardLeft - cell * 0.1f, boardTop - cell * 0.1f,
+                  boardLeft + cell * N + cell * 0.1f, boardTop + cell * N + cell * 0.1f, 0xFF4A3A6E);
+            for (int r = 0; r < N; r++) {
+                for (int c = 0; c < N; c++) {
+                    float x = boardLeft + c * cell, y = boardTop + r * cell;
+                    if (board[r][c] == 0) round(canvas, x + 2, y + 2, x + cell - 2, y + cell - 2, 0xFF17132B);
+                    else gem(canvas, x, y, cell, board[r][c]);
+                }
+            }
 
             for (int i = 0; i < 3; i++) {
                 if (pieces[i] == null || i == dragging) continue;
-                float small = cell * 0.5f;
-                float slot = getWidth() / 3f;
+                float small = cell * 0.45f, slot = w / 3f;
                 float x = slot * i + (slot - width(pieces[i]) * small) / 2f;
                 drawPiece(canvas, pieces[i], x, trayTop, small, pieceColors[i]);
             }
 
-            if (dragging >= 0) {
-                int[][] p = pieces[dragging];
-                float left = dragLeft(p), top = dragTop(p);
-                int row = Math.round((top - boardTop) / cell);
-                int col = Math.round((left - boardLeft) / cell);
+            button(canvas, w / 2f, swapY, cell * 3.2f, cell * 0.9f,
+                   swaps > 0 ? 0xFFE0577F : 0xFF555066, "Swap (" + swaps + ")");
 
-                // Faint preview of where the piece will land
-                if (fits(p, row, col)) {
-                    drawPiece(canvas, p, boardLeft + col * cell, boardTop + row * cell, cell,
-                              (pieceColors[dragging] & 0x00FFFFFF) | 0x55000000);
-                }
-                drawPiece(canvas, p, left, top, cell, pieceColors[dragging]);
+            if (dragging >= 0) drawDragged(canvas);
+            drawEffects(canvas, w);
+
+            if (!gameOver && !anyMoveLeft()) {
+                text(canvas, "Jagah nahi! Swap dabayein", w / 2f, swapY - cell * 0.8f, cell * 0.4f, 0xFFFFD166);
             }
 
             if (gameOver) {
-                canvas.drawColor(0xCC000000);
-                paint.setColor(Color.WHITE);
-                paint.setTextSize(cell);
-                canvas.drawText("GAME OVER", getWidth() / 2f, getHeight() / 2f, paint);
-                paint.setTextSize(cell * 0.5f);
-                canvas.drawText("Tap to play again", getWidth() / 2f, getHeight() / 2f + cell, paint);
+                canvas.drawColor(0xD0000000);
+                text(canvas, "Khel Khatam", w / 2f, h * 0.42f, cell, 0xFFFFFFFF);
+                text(canvas, "Score " + score, w / 2f, h * 0.42f + cell * 1.1f, cell * 0.6f, 0xFFFFD166);
+                text(canvas, "Dobara khelne ke liye chhuyein", w / 2f, h * 0.42f + cell * 2.2f, cell * 0.4f, 0xFFFFFFFF);
             }
         }
 
-        private void drawCell(Canvas canvas, float x, float y, float size, int color) {
+        private void drawMenu(Canvas canvas, float w, float h) {
+            text(canvas, "GRIDBURST", w / 2f, h * 0.28f, w * 0.13f, 0xFFFFFFFF);
+            for (int i = 0; i < COLORS.length; i++) {
+                float s = w * 0.09f;
+                gem(canvas, w / 2f - s * COLORS.length / 2f + i * s, h * 0.32f, s, COLORS[i]);
+            }
+            button(canvas, w / 2f, h * 0.52f, w * 0.62f, h * 0.08f, 0xFF2AA89B, "Classic");
+            button(canvas, w / 2f, h * 0.64f, w * 0.62f, h * 0.08f, 0xFFE0577F, "Stage");
+        }
+
+        private void drawDragged(Canvas canvas) {
+            int[][] p = pieces[dragging];
+            int color = pieceColors[dragging];
+            float left = dragLeft(p), top = dragTop(p);
+            int row = Math.round((top - boardTop) / cell);
+            int col = Math.round((left - boardLeft) / cell);
+
+            if (fits(p, row, col)) {
+                // Light up the lines that this move would clear
+                for (int[] b : p) board[row + b[0]][col + b[1]] = color;
+                for (int i = 0; i < N; i++) {
+                    boolean fullRow = true, fullCol = true;
+                    for (int j = 0; j < N; j++) {
+                        if (board[i][j] == 0) fullRow = false;
+                        if (board[j][i] == 0) fullCol = false;
+                    }
+                    if (fullRow) round(canvas, boardLeft, boardTop + i * cell, boardLeft + N * cell,
+                                       boardTop + (i + 1) * cell, 0x88FFFFFF);
+                    if (fullCol) round(canvas, boardLeft + i * cell, boardTop, boardLeft + (i + 1) * cell,
+                                       boardTop + N * cell, 0x88FFFFFF);
+                }
+                for (int[] b : p) board[row + b[0]][col + b[1]] = 0;
+                drawPiece(canvas, p, boardLeft + col * cell, boardTop + row * cell, cell,
+                          (color & 0x00FFFFFF) | 0x55000000);
+            }
+            drawPiece(canvas, p, left, top, cell, color);
+        }
+
+        private void drawEffects(Canvas canvas, float w) {
+            boolean moving = false;
+            Iterator<Spark> it = sparks.iterator();
+            while (it.hasNext()) {
+                Spark s = it.next();
+                s.x += s.vx;
+                s.y += s.vy;
+                s.vy += cell * 0.012f;
+                s.life -= 0.03f;
+                if (s.life <= 0) {
+                    it.remove();
+                    continue;
+                }
+                paint.setColor((s.color & 0x00FFFFFF) | ((int) (s.life * 255) << 24));
+                canvas.drawCircle(s.x, s.y, cell * 0.12f * s.life, paint);
+                moving = true;
+            }
+
+            long age = SystemClock.uptimeMillis() - bannerStart;
+            if (!banner.isEmpty() && age < 1100) {
+                float y = boardTop + cell * 4 - age * cell / 1100f;
+                int alpha = age < 700 ? 255 : (int) (255 * (1100 - age) / 400);
+                paint.setShadowLayer(12, 0, 4, 0xFF000000);
+                text(canvas, banner, w / 2f, y, cell * 1.1f, (alpha << 24) | 0x00FFD166);
+                text(canvas, subBanner, w / 2f, y + cell * 0.8f, cell * 0.55f, (alpha << 24) | 0x00FFFFFF);
+                paint.clearShadowLayer();
+                moving = true;
+            }
+            if (moving) postInvalidateOnAnimation();
+        }
+
+        private void text(Canvas canvas, String value, float x, float y, float size, int color) {
             paint.setColor(color);
+            paint.setTextSize(size);
+            paint.setTextAlign(Paint.Align.CENTER);
+            canvas.drawText(value, x, y, paint);
+        }
+
+        private void round(Canvas canvas, float left, float top, float right, float bottom, int color) {
+            paint.setColor(color);
+            rect.set(left, top, right, bottom);
+            float radius = cell * 0.14f;
+            canvas.drawRoundRect(rect, radius, radius, paint);
+        }
+
+        private void button(Canvas canvas, float cx, float cy, float bw, float bh, int color, String label) {
+            round(canvas, cx - bw / 2, cy - bh / 2, cx + bw / 2, cy + bh / 2, color);
+            text(canvas, label, cx, cy + bh * 0.17f, bh * 0.48f, 0xFFFFFFFF);
+        }
+
+        // A round "jewel" tile with a soft highlight
+        private void gem(Canvas canvas, float x, float y, float size, int color) {
             float gap = size * 0.05f;
-            canvas.drawRoundRect(new RectF(x + gap, y + gap, x + size - gap, y + size - gap),
-                                 size * 0.18f, size * 0.18f, paint);
+            paint.setColor(color);
+            rect.set(x + gap, y + gap, x + size - gap, y + size - gap);
+            canvas.drawRoundRect(rect, size * 0.3f, size * 0.3f, paint);
+            paint.setColor((color >>> 24) == 0xFF ? 0x66FFFFFF : 0x22FFFFFF);
+            canvas.drawCircle(x + size * 0.34f, y + size * 0.32f, size * 0.12f, paint);
         }
 
         private void drawPiece(Canvas canvas, int[][] p, float x, float y, float size, int color) {
-            for (int[] b : p) drawCell(canvas, x + b[1] * size, y + b[0] * size, size, color);
+            for (int[] b : p) gem(canvas, x + b[1] * size, y + b[0] * size, size, color);
         }
+
+        // ---------- Touch ----------
 
         private int width(int[][] p) {
             int max = 0;
@@ -166,34 +423,40 @@ public class MainActivity extends Activity {
             return max;
         }
 
-        // The dragged piece floats above the finger so you can see it
         private float dragLeft(int[][] p) {
             return dragX - width(p) * cell / 2f;
         }
 
+        // The piece floats above the finger so that it stays visible
         private float dragTop(int[][] p) {
             return dragY - height(p) * cell - cell;
-        }
-
-        private boolean fits(int[][] p, int row, int col) {
-            for (int[] b : p) {
-                int r = row + b[0], c = col + b[1];
-                if (r < 0 || r >= N || c < 0 || c >= N || board[r][c] != 0) return false;
-            }
-            return true;
         }
 
         @Override
         public boolean onTouchEvent(MotionEvent e) {
             dragX = e.getX();
             dragY = e.getY();
+            float w = getWidth(), h = getHeight();
 
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
-                    if (gameOver) {
-                        newGame();
-                    } else if (dragY >= trayTop - cell * 0.5f) {
-                        int i = Math.max(0, Math.min(2, (int) (dragX / (getWidth() / 3f))));
+                    if (menu) {
+                        if (Math.abs(dragX - w / 2f) < w * 0.31f) {
+                            if (Math.abs(dragY - h * 0.52f) < h * 0.04f) start(CLASSIC);
+                            else if (Math.abs(dragY - h * 0.64f) < h * 0.04f) start(STAGE);
+                        }
+                    } else if (gameOver) {
+                        start(mode);
+                    } else if (dragX < cell * 2.2f && Math.abs(dragY - h * 0.07f) < cell * 0.6f) {
+                        menu = true;
+                    } else if (Math.abs(dragY - swapY) < cell * 0.55f && Math.abs(dragX - w / 2f) < cell * 1.7f) {
+                        if (swaps > 0) {
+                            swaps--;
+                            deal(false);
+                            checkOver();
+                        }
+                    } else if (dragY >= trayTop - cell * 0.5f && dragY < trayTop + cell * 2.7f) {
+                        int i = Math.max(0, Math.min(2, (int) (dragX / (w / 3f))));
                         if (pieces[i] != null) dragging = i;
                     }
                     break;
@@ -212,55 +475,6 @@ public class MainActivity extends Activity {
             }
             invalidate();
             return true;
-        }
-
-        private void place(int row, int col) {
-            int[][] p = pieces[dragging];
-            for (int[] b : p) board[row + b[0]][col + b[1]] = pieceColors[dragging];
-            score += p.length;
-            pieces[dragging] = null;
-            clearLines();
-
-            if (score > best) {
-                best = score;
-                prefs.edit().putInt("best", best).apply();
-            }
-            if (pieces[0] == null && pieces[1] == null && pieces[2] == null) dealPieces();
-            gameOver = !anyMoveLeft();
-        }
-
-        private void clearLines() {
-            boolean[] fullRow = new boolean[N];
-            boolean[] fullCol = new boolean[N];
-            int lines = 0;
-
-            // Find all full lines first, so crossing lines both count
-            for (int i = 0; i < N; i++) {
-                fullRow[i] = true;
-                fullCol[i] = true;
-                for (int j = 0; j < N; j++) {
-                    if (board[i][j] == 0) fullRow[i] = false;
-                    if (board[j][i] == 0) fullCol[i] = false;
-                }
-                if (fullRow[i]) lines++;
-                if (fullCol[i]) lines++;
-            }
-
-            for (int r = 0; r < N; r++)
-                for (int c = 0; c < N; c++)
-                    if (fullRow[r] || fullCol[c]) board[r][c] = 0;
-
-            score += 10 * lines * lines;   // bonus for clearing several at once
-        }
-
-        private boolean anyMoveLeft() {
-            for (int[][] p : pieces) {
-                if (p == null) continue;
-                for (int r = 0; r < N; r++)
-                    for (int c = 0; c < N; c++)
-                        if (fits(p, r, c)) return true;
-            }
-            return false;
         }
     }
 }
