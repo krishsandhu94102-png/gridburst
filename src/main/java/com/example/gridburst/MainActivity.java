@@ -9,8 +9,10 @@ import android.graphics.Paint;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
+import android.media.AudioAttributes;
+import android.media.AudioFormat;
 import android.media.AudioManager;
-import android.media.ToneGenerator;
+import android.media.AudioTrack;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.view.HapticFeedbackConstants;
@@ -33,6 +35,68 @@ public class MainActivity extends Activity {
     static class Spark {
         float x, y, vx, vy, life = 1f;
         int color;
+    }
+
+    // Sounds are generated in code, so the game needs no audio files
+    static class Sounds {
+        private static final int RATE = 22050;
+        private final AudioTrack drop, blast, excellent;
+
+        Sounds() {
+            drop = make(tones(new double[]{220}, 0.07, 0.09, 0));
+            blast = make(tones(new double[]{523, 659, 784, 1047}, 0.06, 0.35, 0.5));
+            excellent = make(tones(new double[]{523, 659, 784, 1047, 1319, 1568}, 0.09, 0.6, 0.15));
+        }
+
+        // Notes start one after another; "noise" adds the crackle of an explosion
+        private static short[] tones(double[] notes, double step, double ring, double noise) {
+            double[] mix = new double[(int) (RATE * (step * notes.length + ring))];
+            Random random = new Random(7);
+            for (int n = 0; n < notes.length; n++) {
+                int from = (int) (RATE * step * n);
+                for (int i = 0; i < RATE * ring && from + i < mix.length; i++) {
+                    double t = i / (double) RATE;
+                    double fade = Math.exp(-4 * t / ring) * Math.min(1, t * 200);
+                    mix[from + i] += fade * 0.28 * (Math.sin(2 * Math.PI * notes[n] * t)
+                            + 0.3 * Math.sin(4 * Math.PI * notes[n] * t));
+                }
+            }
+            double smooth = 0;
+            for (int i = 0; i < mix.length; i++) {
+                smooth += 0.25 * (random.nextDouble() * 2 - 1 - smooth);
+                mix[i] += noise * 1.5 * smooth * Math.exp(-14.0 * i / RATE);
+            }
+            short[] out = new short[mix.length];
+            for (int i = 0; i < mix.length; i++)
+                out[i] = (short) (Math.max(-1, Math.min(1, mix[i])) * 30000);
+            return out;
+        }
+
+        private static AudioTrack make(short[] data) {
+            try {
+                AudioTrack track = new AudioTrack.Builder()
+                        .setAudioAttributes(new AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_GAME).build())
+                        .setAudioFormat(new AudioFormat.Builder()
+                                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                                .setSampleRate(RATE)
+                                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+                        .setTransferMode(AudioTrack.MODE_STATIC)
+                        .setBufferSizeInBytes(data.length * 2)
+                        .build();
+                track.write(data, 0, data.length);
+                return track;
+            } catch (RuntimeException e) {
+                return null;   // play silently if audio is not available
+            }
+        }
+
+        private static void play(AudioTrack track) {
+            if (track == null || track.getState() != AudioTrack.STATE_INITIALIZED) return;
+            track.stop();
+            track.reloadStaticData();
+            track.play();
+        }
     }
 
     static class GameView extends View {
@@ -66,14 +130,18 @@ public class MainActivity extends Activity {
         private final Random random = new Random();
         private final SharedPreferences prefs;
         private final ArrayList<Spark> sparks = new ArrayList<>();
-        private ToneGenerator tone;
+        private final Sounds sounds = new Sounds();
+        private final ArrayList<int[]> flashes = new ArrayList<>();   // cleared cells
+        private long blastStart;
+        private float shake;
 
         private final int[][] board = new int[N][N];   // 0 = empty, else color
         private final int[][][] pieces = new int[3][][];
         private final int[] pieceColors = new int[3];
 
         private boolean menu = true, gameOver;
-        private int mode, score, best, stage, target, previousTarget, swaps, combo;
+        private int mode, stage, swaps, combo;
+        private long score, best, target, previousTarget;
         private int dragging = -1;
         private float dragX, dragY;
         private float cell, boardLeft, boardTop, trayTop, swapY;
@@ -84,11 +152,6 @@ public class MainActivity extends Activity {
         GameView(Context context) {
             super(context);
             prefs = context.getSharedPreferences("gridburst", Context.MODE_PRIVATE);
-            try {
-                tone = new ToneGenerator(AudioManager.STREAM_MUSIC, 55);
-            } catch (RuntimeException e) {
-                tone = null;   // play silently if the phone has no free audio channel
-            }
         }
 
         // ---------- Game logic ----------
@@ -101,14 +164,15 @@ public class MainActivity extends Activity {
             combo = 0;
             stage = 1;
             previousTarget = 0;
-            target = 150;
+            target = 1000;
             swaps = 3;
-            best = prefs.getInt("best" + mode, 0);
+            best = prefs.getLong("top" + mode, 0);
             menu = false;
             gameOver = false;
             dragging = -1;
             banner = "";
             sparks.clear();
+            flashes.clear();
             for (int i = 0; i < 3; i++) pieces[i] = null;
             deal(true);
         }
@@ -121,6 +185,12 @@ public class MainActivity extends Activity {
             int pool = SHAPES.length;
             if (mode == STAGE) pool = Math.min(SHAPES.length, 14 + stage * 3);
 
+            // Most of the time, pick pieces that reward careful placing
+            if (random.nextInt(100) < 65) {
+                smartDeal(change, pool);
+                return;
+            }
+
             for (int attempt = 0; attempt < 30; attempt++) {
                 for (int i = 0; i < 3; i++) {
                     if (!change[i]) continue;
@@ -129,6 +199,89 @@ public class MainActivity extends Activity {
                 }
                 if (anyMoveLeft()) return;
             }
+        }
+
+        // Plays each new piece on a copy of the board and prefers ones that clear lines,
+        // or even empty the whole board. So the set can always be placed in some order.
+        private void smartDeal(boolean[] change, int pool) {
+            int[][] real = new int[N][];
+            for (int r = 0; r < N; r++) real[r] = board[r].clone();
+
+            for (int i = 0; i < 3; i++) {
+                if (!change[i]) continue;
+                double top = -1;
+                int[][] chosen = null;
+                int row = 0, col = 0;
+                for (int k = 0; k < pool; k++) {
+                    int[][] p = SHAPES[k];
+                    double luck = random.nextDouble() * 25;
+                    for (int r = 0; r < N; r++) {
+                        for (int c = 0; c < N; c++) {
+                            if (!fits(p, r, c)) continue;
+                            double value = rate(p, r, c) + luck;
+                            if (value > top) {
+                                top = value;
+                                chosen = p;
+                                row = r;
+                                col = c;
+                            }
+                        }
+                    }
+                }
+                pieces[i] = chosen != null ? chosen : SHAPES[0];
+                pieceColors[i] = COLORS[random.nextInt(COLORS.length)];
+                if (chosen != null) {
+                    for (int[] b : chosen) board[row + b[0]][col + b[1]] = 1;
+                    removeFull();
+                }
+            }
+            for (int r = 0; r < N; r++) board[r] = real[r];
+        }
+
+        private double rate(int[][] p, int row, int col) {
+            int[][] saved = new int[N][];
+            for (int r = 0; r < N; r++) saved[r] = board[r].clone();
+
+            int touching = 0;
+            int[][] sides = {{1,0},{-1,0},{0,1},{0,-1}};
+            for (int[] b : p) {
+                for (int[] d : sides) {
+                    int r = row + b[0] + d[0], c = col + b[1] + d[1];
+                    if (r < 0 || r >= N || c < 0 || c >= N || board[r][c] != 0) touching++;
+                }
+            }
+            for (int[] b : p) board[row + b[0]][col + b[1]] = 1;
+            int lines = removeFull();
+            double value = lines * 100 + touching * 5 + p.length;
+            if (lines > 0 && isEmpty()) value += 10000;
+
+            for (int r = 0; r < N; r++) board[r] = saved[r];
+            return value;
+        }
+
+        private int removeFull() {
+            boolean[] fullRow = new boolean[N], fullCol = new boolean[N];
+            int lines = 0;
+            for (int i = 0; i < N; i++) {
+                fullRow[i] = fullCol[i] = true;
+                for (int j = 0; j < N; j++) {
+                    if (board[i][j] == 0) fullRow[i] = false;
+                    if (board[j][i] == 0) fullCol[i] = false;
+                }
+                if (fullRow[i]) lines++;
+                if (fullCol[i]) lines++;
+            }
+            for (int r = 0; r < N; r++)
+                for (int c = 0; c < N; c++)
+                    if (fullRow[r] || fullCol[c]) board[r][c] = 0;
+            return lines;
+        }
+
+        private boolean isEmpty() {
+            for (int[] row : board)
+                for (int value : row)
+                    if (value != 0) return false;
+            return true;
         }
 
         private boolean fits(int[][] p, int row, int col) {
@@ -152,34 +305,44 @@ public class MainActivity extends Activity {
         private void place(int row, int col) {
             int[][] p = pieces[dragging];
             for (int[] b : p) board[row + b[0]][col + b[1]] = pieceColors[dragging];
-            score += p.length;
+            score += p.length * 10;
             pieces[dragging] = null;
             performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
 
+            flashes.clear();
             int lines = clearLines();
             if (lines > 0) {
                 combo++;
-                int bonus = 10 * lines * lines + 5 * (combo - 1) * lines;
-                score += bonus;
+                // Points grow with every combo, with no upper limit
+                long bonus = 100L * lines * lines * combo;
                 String word = lines >= 3 ? "Dhamaka!" : lines == 2 ? "Kamaal!" : "Badhiya!";
+                boolean allClear = isEmpty();
+                if (allClear) {
+                    bonus += 3000L * combo;
+                    word = "Excellent!";
+                }
+                score += bonus;
                 show(word, "+" + bonus + (combo > 1 ? "   Combo x" + combo : ""));
-                beep(lines > 1 ? ToneGenerator.TONE_PROP_ACK : ToneGenerator.TONE_PROP_BEEP2, 180);
+                blastStart = SystemClock.uptimeMillis();
+                shake = cell * (allClear ? 0.3f : 0.07f * lines);
+                Sounds.play(allClear ? sounds.excellent : sounds.blast);
+                performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
             } else {
                 combo = 0;
-                beep(ToneGenerator.TONE_PROP_BEEP, 60);
+                Sounds.play(sounds.drop);
             }
 
             if (mode == STAGE && score >= target) {
                 stage++;
                 swaps++;
                 previousTarget = target;
-                while (target <= score) target += 100 + stage * 50;
+                while (target <= score) target += 1000 + stage * 500L;
                 show("Stage " + stage, "+1 swap inaam");
             }
 
             if (score > best) {
                 best = score;
-                prefs.edit().putInt("best" + mode, best).apply();
+                prefs.edit().putLong("top" + mode, best).apply();
             }
             if (pieces[0] == null && pieces[1] == null && pieces[2] == null) deal(true);
             checkOver();
@@ -207,6 +370,7 @@ public class MainActivity extends Activity {
                 for (int c = 0; c < N; c++) {
                     if (!fullRow[r] && !fullCol[c]) continue;
                     burst(r, c, board[r][c]);
+                    flashes.add(new int[]{r, c});
                     board[r][c] = 0;
                 }
             }
@@ -214,12 +378,12 @@ public class MainActivity extends Activity {
         }
 
         private void burst(int r, int c, int color) {
-            for (int i = 0; i < 5; i++) {
+            for (int i = 0; i < 12; i++) {
                 Spark s = new Spark();
                 s.x = boardLeft + (c + 0.5f) * cell;
                 s.y = boardTop + (r + 0.5f) * cell;
-                s.vx = (random.nextFloat() - 0.5f) * cell * 0.35f;
-                s.vy = (random.nextFloat() - 0.7f) * cell * 0.35f;
+                s.vx = (random.nextFloat() - 0.5f) * cell * 0.5f;
+                s.vy = (random.nextFloat() - 0.7f) * cell * 0.5f;
                 s.color = color;
                 sparks.add(s);
             }
@@ -229,10 +393,6 @@ public class MainActivity extends Activity {
             banner = big;
             subBanner = small;
             bannerStart = SystemClock.uptimeMillis();
-        }
-
-        private void beep(int type, int millis) {
-            if (tone != null) tone.startTone(type, millis);
         }
 
         // ---------- Drawing ----------
@@ -254,7 +414,15 @@ public class MainActivity extends Activity {
             canvas.drawRect(0, 0, w, h, paint);
             paint.setShader(null);
 
+            canvas.save();
+            if (shake > 1) {
+                canvas.translate((random.nextFloat() - 0.5f) * shake, (random.nextFloat() - 0.5f) * shake);
+                shake *= 0.85f;
+                postInvalidateOnAnimation();
+            }
+
             if (menu) {
+                canvas.restore();
                 drawMenu(canvas, w, h);
                 return;
             }
@@ -294,6 +462,7 @@ public class MainActivity extends Activity {
 
             if (dragging >= 0) drawDragged(canvas);
             drawEffects(canvas, w);
+            canvas.restore();
 
             if (!gameOver && !anyMoveLeft()) {
                 text(canvas, "Jagah nahi! Swap dabayein", w / 2f, swapY - cell * 0.8f, cell * 0.4f, 0xFFFFD166);
@@ -347,6 +516,23 @@ public class MainActivity extends Activity {
 
         private void drawEffects(Canvas canvas, float w) {
             boolean moving = false;
+            long since = SystemClock.uptimeMillis() - blastStart;
+            if (since < 450) {
+                float t = since / 450f;
+                int alpha = (int) (255 * (1 - t));
+                for (int[] f : flashes) {
+                    float cx = boardLeft + (f[1] + 0.5f) * cell, cy = boardTop + (f[0] + 0.5f) * cell;
+                    float half = cell * 0.5f * (1 - t * 0.6f);
+                    round(canvas, cx - half, cy - half, cx + half, cy + half, (alpha << 24) | 0x00FFFFFF);
+                    paint.setStyle(Paint.Style.STROKE);
+                    paint.setStrokeWidth(cell * 0.08f);
+                    paint.setColor((alpha << 24) | 0x00FFD166);
+                    canvas.drawCircle(cx, cy, cell * (0.3f + t), paint);
+                    paint.setStyle(Paint.Style.FILL);
+                }
+                moving = true;
+            }
+
             Iterator<Spark> it = sparks.iterator();
             while (it.hasNext()) {
                 Spark s = it.next();

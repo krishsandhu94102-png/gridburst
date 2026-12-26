@@ -12,6 +12,11 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
+      # Keeps the same test signing key, so a new APK can install over the old one
+      - uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: debug-keystore-v1
       - run: gradle assembleDebug
       - uses: actions/upload-artifact@v4
         with:
