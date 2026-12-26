@@ -1,5 +1,7 @@
 name: Build APK
 on: [push, workflow_dispatch]
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -22,3 +24,9 @@ jobs:
         with:
           name: Gridburst-APK
           path: build/outputs/apk/debug/*.apk
+      # Publishes the APK so it can be downloaded directly, without a ZIP
+      - run: |
+          cp build/outputs/apk/debug/*.apk PatakhaGrid.apk
+          gh release create "v${{ github.run_number }}" PatakhaGrid.apk --title "Patakha Grid test build ${{ github.run_number }}" --notes "Test APK" --latest
+        env:
+          GH_TOKEN: ${{ github.token }}
