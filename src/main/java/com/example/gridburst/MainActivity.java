@@ -2,6 +2,7 @@ package com.example.gridburst;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
@@ -101,7 +102,7 @@ public class MainActivity extends Activity {
         // Glassy sparkle
         private static short[] perfect() {
             double[] mix = under(explosion(0.55, 3), 1.0, 0.65);
-            double[] notes = {1047, 1319, 1568, 2093, 2637};
+            double[] notes = {523, 784, 1047, 1319, 1568};
             for (int i = 0; i < notes.length; i++)
                 note(mix, 0.08 + i * 0.07, 0.4, notes[i], notes[i], 0.24);
             return pcm(mix);
@@ -124,14 +125,14 @@ public class MainActivity extends Activity {
             int at = (int) (RATE * 0.45);
             for (int i = 0; i < second.length && at + i < mix.length; i++) mix[at + i] += 0.6 * second[i] / 30000.0;
             note(mix, 0, 0.6, 200, 1600, 0.25);
-            for (double f : new double[]{523, 784, 1047, 1319, 2093}) note(mix, 0.6, 1.25, f, f, 0.13);
+            for (double f : new double[]{262, 523, 784, 1047, 1319}) note(mix, 0.6, 1.25, f, f, 0.13);
             return pcm(mix);
         }
 
         // A surprise whistle that drops, then booms
         private static short[] unexpected() {
             double[] mix = new double[(int) (RATE * 1.4)];
-            note(mix, 0, 0.35, 1900, 400, 0.4);
+            note(mix, 0, 0.35, 900, 300, 0.35);
             short[] boom = explosion(0.95, 2);
             int at = (int) (RATE * 0.3);
             for (int i = 0; i < boom.length && at + i < mix.length; i++) mix[at + i] += boom[i] / 30000.0;
@@ -152,34 +153,40 @@ public class MainActivity extends Activity {
             return pcm(mix);
         }
 
-        // A deep boom, a crackle and falling debris
+        // A warm "boom-whoosh" with a happy rising chord, with no sharp clicks or hiss
         private static short[] explosion(double seconds, int seed) {
             double[] mix = new double[(int) (RATE * seconds)];
             Random random = new Random(seed);
-            double phase = 0, rumble = 0;
+            double phase = 0, low = 0, lower = 0;
             for (int i = 0; i < mix.length; i++) {
                 double t = i / (double) RATE;
-                phase += 2 * Math.PI * (45 + 120 * Math.exp(-12 * t)) / RATE;
-                double white = random.nextDouble() * 2 - 1;
-                rumble += 0.12 * (white - rumble);
-                mix[i] = 0.75 * Math.sin(phase) * Math.exp(-6 * t / seconds)
-                        + 1.3 * rumble * Math.exp(-5 * t / seconds)
-                        + 0.35 * white * Math.exp(-28 * t);
+                phase += 2 * Math.PI * (70 + 110 * Math.exp(-14 * t)) / RATE;
+                low += 0.10 * (random.nextDouble() * 2 - 1 - low);
+                lower += 0.10 * (low - lower);
+                double start = Math.min(1, t * 150);
+                mix[i] = start * (0.55 * Math.sin(phase) * Math.exp(-9 * t / seconds)
+                        + 1.6 * lower * Math.exp(-7 * t / seconds));
             }
-            for (int g = 0; g < 45; g++) {
-                int from = (int) (RATE * (0.05 + random.nextDouble() * seconds * 0.7));
-                double loud = 0.45 * (1 - from / (double) mix.length);
-                for (int i = 0; i < 160 && from + i < mix.length; i++)
-                    mix[from + i] += loud * (random.nextDouble() * 2 - 1) * Math.exp(-i / 35.0);
+            double[] chord = {523, 659, 784, 1047};
+            for (int n = 0; n < chord.length; n++) {
+                int from = (int) (RATE * (0.02 + n * 0.045));
+                for (int i = 0; from + i < mix.length; i++) {
+                    double t = i / (double) RATE;
+                    mix[from + i] += 0.17 * Math.min(1, t * 200) * Math.exp(-9 * t / seconds)
+                            * Math.sin(2 * Math.PI * chord[n] * t);
+                }
             }
             return pcm(mix);
         }
 
+        // Every sound gets the same comfortable loudness, without distortion
         private static short[] pcm(double[] mix) {
+            double peak = 0.001;
+            for (double v : mix) peak = Math.max(peak, Math.abs(v));
             short[] out = new short[mix.length];
             for (int i = 0; i < mix.length; i++) {
-                double fadeOut = Math.min(1, (mix.length - i) / 500.0);
-                out[i] = (short) (Math.max(-1, Math.min(1, mix[i])) * fadeOut * 30000);
+                double fade = Math.min(1, Math.min(i / 80.0, (mix.length - i) / 900.0));
+                out[i] = (short) (mix[i] / peak * fade * 24000);
             }
             return out;
         }
@@ -238,6 +245,8 @@ public class MainActivity extends Activity {
             0xFFFF3D6E, 0xFFFF8A1F, 0xFFFFD21F, 0xFF2ED158, 0xFF17C8E8, 0xFF9B5CFF
         };
 
+        private static final String LINK =
+                "https://github.com/krishsandhu94102-png/gridburst/releases/latest/download/BlasterBlock.apk";
         private static final String[] WORDS = {
             "Good", "Great", "Perfect", "Excellent", "Unbelievable", "Unexpected"
         };
@@ -648,6 +657,14 @@ public class MainActivity extends Activity {
             if (!muted) Sounds.play(track);
         }
 
+        // Sends the download link through WhatsApp, SMS or any other app
+        private void share() {
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType("text/plain");
+            send.putExtra(Intent.EXTRA_TEXT, "Play Blaster Block! Download for Android: " + LINK);
+            getContext().startActivity(Intent.createChooser(send, "Share game"));
+        }
+
         private void show(String word, String detail) {
             praiseTier = 0;
             banner = word;
@@ -667,7 +684,8 @@ public class MainActivity extends Activity {
             if (muted) return;
             postDelayed(() -> {
                 if (!voiceReady || voice == null) return;
-                voice.setPitch(boyVoice ? 0.72f : 1.3f);
+                voice.setPitch(boyVoice ? 0.95f : 1.35f);
+                voice.setSpeechRate(1.15f);
                 voice.speak(word + "!", TextToSpeech.QUEUE_FLUSH, null, "praise");
             }, 250);
         }
@@ -727,9 +745,10 @@ public class MainActivity extends Activity {
             button(canvas, w / 2f, h * 0.63f, w * 0.68f, h * 0.09f, 0xFF2ED158, "LEVELS");
             button(canvas, w * 0.28f, h * 0.85f, w * 0.40f, h * 0.06f, 0xFF3D2A80, muted ? "SOUND: OFF" : "SOUND: ON");
             button(canvas, w * 0.72f, h * 0.85f, w * 0.40f, h * 0.06f, 0xFF3D2A80, boyVoice ? "VOICE: BOY" : "VOICE: GIRL");
+            button(canvas, w / 2f, h * 0.922f, w * 0.68f, h * 0.055f, 0xFF17A8E8, "SHARE GAME");
             text(canvas, "Level " + unlocked() + " of " + LEVELS, w / 2f, h * 0.72f, w * 0.045f, 0xFFFFFFFF);
             text(canvas, "Classic best  " + prefs.getLong("top0", 0), w / 2f, h * 0.76f, w * 0.045f, 0xFFFFE066);
-            text(canvas, "Version 11", w / 2f, h * 0.95f, w * 0.038f, 0xFFFFFFFF);
+            text(canvas, "Version 12", w / 2f, h * 0.978f, w * 0.032f, 0xFFFFFFFF);
         }
 
         // Big bouncing letters in different colors with a dark outline
@@ -1027,7 +1046,7 @@ public class MainActivity extends Activity {
         // has clearly moved away, so a shaking finger cannot make the shadow jump.
         private void aim(int[][] p) {
             float row = (dragTop(p) - boardTop) / cell, col = (dragLeft(p) - boardLeft) / cell;
-            if (spot != null && Math.abs(spot[0] - row) < 0.65f && Math.abs(spot[1] - col) < 0.65f) return;
+            if (spot != null && Math.abs(spot[0] - row) < 0.55f && Math.abs(spot[1] - col) < 0.55f) return;
             spot = null;
             float closest = 0.85f * 0.85f;
             for (int r = 0; r < N; r++) {
@@ -1062,6 +1081,8 @@ public class MainActivity extends Activity {
                     boyVoice = !boyVoice;
                     prefs.edit().putInt("girl", boyVoice ? 0 : 1).apply();
                     say("Unbelievable");
+                } else if (hit(w / 2f, h * 0.922f, w * 0.68f, h * 0.055f)) {
+                    share();
                 } else if (hit(w * 0.28f, h * 0.85f, w * 0.40f, h * 0.06f)) {
                     muted = !muted;
                     prefs.edit().putInt("muted", muted ? 1 : 0).apply();
