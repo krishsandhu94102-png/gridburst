@@ -2,7 +2,6 @@ package com.example.gridburst;
 
 import android.app.Activity;
 import android.content.Context;
-import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
@@ -245,8 +244,6 @@ public class MainActivity extends Activity {
             0xFFFF3D6E, 0xFFFF8A1F, 0xFFFFD21F, 0xFF2ED158, 0xFF17C8E8, 0xFF9B5CFF
         };
 
-        private static final String LINK =
-                "https://github.com/krishsandhu94102-png/gridburst/releases/latest/download/BlasterBlock.apk";
         private static final String[] WORDS = {
             "Good", "Great", "Perfect", "Excellent", "Unbelievable", "Unexpected"
         };
@@ -278,8 +275,6 @@ public class MainActivity extends Activity {
         private float shownScore;
         private int dragging = -1, finger;
         private int[] spot;
-        private boolean boyVoice;
-        private boolean muted;
         private float dragX, dragY;
         private float cell, boardLeft, boardTop, trayTop, swapY;
         private float shake;
@@ -291,8 +286,6 @@ public class MainActivity extends Activity {
         GameView(Context context) {
             super(context);
             prefs = context.getSharedPreferences("gridburst", Context.MODE_PRIVATE);
-            muted = prefs.getInt("muted", 0) == 1;
-            boyVoice = prefs.getInt("girl", 0) == 0;
             voice = new TextToSpeech(context, status -> {
                 if (status == TextToSpeech.SUCCESS && voice != null) {
                     voice.setLanguage(Locale.US);
@@ -654,15 +647,7 @@ public class MainActivity extends Activity {
         }
 
         private void play(AudioTrack track) {
-            if (!muted) Sounds.play(track);
-        }
-
-        // Sends the download link through WhatsApp, SMS or any other app
-        private void share() {
-            Intent send = new Intent(Intent.ACTION_SEND);
-            send.setType("text/plain");
-            send.putExtra(Intent.EXTRA_TEXT, "Play Blaster Block! Download for Android: " + LINK);
-            getContext().startActivity(Intent.createChooser(send, "Share game"));
+            Sounds.play(track);
         }
 
         private void show(String word, String detail) {
@@ -681,10 +666,9 @@ public class MainActivity extends Activity {
 
         // The voice comes in just after the music hits
         private void say(String word) {
-            if (muted) return;
             postDelayed(() -> {
                 if (!voiceReady || voice == null) return;
-                voice.setPitch(boyVoice ? 0.95f : 1.35f);
+                voice.setPitch(1.1f);
                 voice.setSpeechRate(1.15f);
                 voice.speak(word + "!", TextToSpeech.QUEUE_FLUSH, null, "praise");
             }, 250);
@@ -743,12 +727,7 @@ public class MainActivity extends Activity {
             }
             button(canvas, w / 2f, h * 0.50f, w * 0.68f, h * 0.09f, 0xFFFF8A1F, "CLASSIC");
             button(canvas, w / 2f, h * 0.63f, w * 0.68f, h * 0.09f, 0xFF2ED158, "LEVELS");
-            button(canvas, w * 0.28f, h * 0.85f, w * 0.40f, h * 0.06f, 0xFF3D2A80, muted ? "SOUND: OFF" : "SOUND: ON");
-            button(canvas, w * 0.72f, h * 0.85f, w * 0.40f, h * 0.06f, 0xFF3D2A80, boyVoice ? "VOICE: BOY" : "VOICE: GIRL");
-            button(canvas, w / 2f, h * 0.922f, w * 0.68f, h * 0.055f, 0xFF17A8E8, "SHARE GAME");
-            text(canvas, "Level " + unlocked() + " of " + LEVELS, w / 2f, h * 0.72f, w * 0.045f, 0xFFFFFFFF);
-            text(canvas, "Classic best  " + prefs.getLong("top0", 0), w / 2f, h * 0.76f, w * 0.045f, 0xFFFFE066);
-            text(canvas, "Version 12", w / 2f, h * 0.978f, w * 0.032f, 0xFFFFFFFF);
+            text(canvas, "Version 13", w / 2f, h * 0.978f, w * 0.032f, 0xFFFFFFFF);
         }
 
         // Big bouncing letters in different colors with a dark outline
@@ -1046,7 +1025,7 @@ public class MainActivity extends Activity {
         // has clearly moved away, so a shaking finger cannot make the shadow jump.
         private void aim(int[][] p) {
             float row = (dragTop(p) - boardTop) / cell, col = (dragLeft(p) - boardLeft) / cell;
-            if (spot != null && Math.abs(spot[0] - row) < 0.55f && Math.abs(spot[1] - col) < 0.55f) return;
+            if (spot != null && Math.abs(spot[0] - row) < 0.52f && Math.abs(spot[1] - col) < 0.52f) return;
             spot = null;
             float closest = 0.85f * 0.85f;
             for (int r = 0; r < N; r++) {
@@ -1077,16 +1056,6 @@ public class MainActivity extends Activity {
             if (screen == MENU) {
                 if (hit(w / 2f, h * 0.50f, w * 0.68f, h * 0.09f)) startClassic();
                 else if (hit(w / 2f, h * 0.63f, w * 0.68f, h * 0.09f)) screen = MAP;
-                else if (hit(w * 0.72f, h * 0.85f, w * 0.40f, h * 0.06f)) {
-                    boyVoice = !boyVoice;
-                    prefs.edit().putInt("girl", boyVoice ? 0 : 1).apply();
-                    say("Unbelievable");
-                } else if (hit(w / 2f, h * 0.922f, w * 0.68f, h * 0.055f)) {
-                    share();
-                } else if (hit(w * 0.28f, h * 0.85f, w * 0.40f, h * 0.06f)) {
-                    muted = !muted;
-                    prefs.edit().putInt("muted", muted ? 1 : 0).apply();
-                }
             } else if (screen == MAP) {
                 float size = mapSize(), left = (w - size * 5) / 2f, top = h * 0.13f;
                 if (onBack) {
