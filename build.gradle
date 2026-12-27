@@ -6,12 +6,22 @@ android {
     namespace 'com.example.gridburst'
     compileSdk 36
 
+    buildTypes {
+        release {
+            signingConfig signingConfigs.debug
+        }
+    }
+
+    lint {
+        checkReleaseBuilds false
+    }
+
     defaultConfig {
         // Change this to your own unique ID before publishing on Play Store
         applicationId 'com.mygames.gridburst'
         minSdk 24
         targetSdk 36
-        versionCode 7
-        versionName '7.0'
+        versionCode 8
+        versionName '8.0'
     }
 }

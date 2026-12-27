@@ -19,14 +19,14 @@ jobs:
         with:
           path: ~/.android/debug.keystore
           key: debug-keystore-v1
-      - run: gradle assembleDebug
+      - run: gradle assembleRelease
       - uses: actions/upload-artifact@v4
         with:
-          name: Gridburst-APK
-          path: build/outputs/apk/debug/*.apk
+          name: PatakhaBlocks-APK
+          path: build/outputs/apk/release/*.apk
       # Publishes the APK so it can be downloaded directly, without a ZIP
       - run: |
-          cp build/outputs/apk/debug/*.apk PatakhaGrid.apk
-          gh release create "v${{ github.run_number }}" PatakhaGrid.apk --title "Patakha Grid test build ${{ github.run_number }}" --notes "Test APK" --latest
+          cp build/outputs/apk/release/*.apk PatakhaBlocks.apk
+          gh release create "v${{ github.run_number }}" PatakhaBlocks.apk --title "Patakha Blocks ${{ github.run_number }}" --notes "Android game" --latest
         env:
           GH_TOKEN: ${{ github.token }}
