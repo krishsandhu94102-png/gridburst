@@ -698,7 +698,7 @@ public class MainActivity extends Activity {
         }
 
         private void drawMenu(Canvas canvas, float w, float h, long now) {
-            String title = "PATAKHA BLOCKS";
+            String title = "BLASTER BLOCK";
             paint.setShadowLayer(10, 0, 6, 0x80000000);
             text(canvas, title, w / 2f, h * 0.24f, w * 0.096f, 0xFFFFFFFF);
             paint.clearShadowLayer();
@@ -711,7 +711,7 @@ public class MainActivity extends Activity {
             button(canvas, w / 2f, h * 0.63f, w * 0.68f, h * 0.09f, 0xFF2ED158, "LEVELS");
             text(canvas, "Level " + unlocked() + " of " + LEVELS, w / 2f, h * 0.72f, w * 0.045f, 0xFFFFFFFF);
             text(canvas, "Classic best  " + prefs.getLong("top0", 0), w / 2f, h * 0.76f, w * 0.045f, 0xFFFFE066);
-            text(canvas, "Version 8", w / 2f, h * 0.95f, w * 0.038f, 0xFFFFFFFF);
+            text(canvas, "Version 9", w / 2f, h * 0.95f, w * 0.038f, 0xFFFFFFFF);
         }
 
         private float mapSize() {

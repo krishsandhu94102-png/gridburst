@@ -22,11 +22,11 @@ jobs:
       - run: gradle assembleRelease
       - uses: actions/upload-artifact@v4
         with:
-          name: PatakhaBlocks-APK
+          name: BlasterBlock-APK
           path: build/outputs/apk/release/*.apk
       # Publishes the APK so it can be downloaded directly, without a ZIP
       - run: |
-          cp build/outputs/apk/release/*.apk PatakhaBlocks.apk
-          gh release create "v${{ github.run_number }}" PatakhaBlocks.apk --title "Patakha Blocks ${{ github.run_number }}" --notes "Android game" --latest
+          cp build/outputs/apk/release/*.apk BlasterBlock.apk
+          gh release create "v${{ github.run_number }}" BlasterBlock.apk --title "Blaster Block ${{ github.run_number }}" --notes "Android game" --latest
         env:
           GH_TOKEN: ${{ github.token }}
