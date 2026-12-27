@@ -138,13 +138,15 @@ public class MainActivity extends Activity {
             return pcm(mix);
         }
 
-        // A short wooden "tock"
+        // A soft musical "pop", like a wooden xylophone
         private static short[] knock() {
-            double[] mix = new double[RATE / 10];
+            double[] mix = new double[RATE / 4];
             for (int i = 0; i < mix.length; i++) {
                 double t = i / (double) RATE;
-                mix[i] = 0.7 * Math.sin(2 * Math.PI * 180 * t) * Math.exp(-45 * t)
-                        + 0.25 * Math.sin(2 * Math.PI * 520 * t) * Math.exp(-90 * t);
+                double start = Math.min(1, t * 400);
+                mix[i] = start * (0.42 * Math.sin(2 * Math.PI * 659 * t) * Math.exp(-18 * t)
+                        + 0.16 * Math.sin(2 * Math.PI * 988 * t) * Math.exp(-24 * t)
+                        + 0.07 * Math.sin(2 * Math.PI * 2637 * t) * Math.exp(-70 * t));
             }
             return pcm(mix);
         }
@@ -264,7 +266,8 @@ public class MainActivity extends Activity {
         private int level = 1, combo, swaps, moves, starsLeft, starsTotal, earned, blown;
         private long score, best;
         private float shownScore;
-        private int dragging = -1;
+        private int dragging = -1, finger;
+        private boolean muted;
         private float dragX, dragY;
         private float cell, boardLeft, boardTop, trayTop, swapY;
         private float shake;
@@ -276,6 +279,7 @@ public class MainActivity extends Activity {
         GameView(Context context) {
             super(context);
             prefs = context.getSharedPreferences("gridburst", Context.MODE_PRIVATE);
+            muted = prefs.getInt("muted", 0) == 1;
             voice = new TextToSpeech(context, status -> {
                 if (status == TextToSpeech.SUCCESS && voice != null) {
                     voice.setLanguage(Locale.US);
@@ -557,7 +561,7 @@ public class MainActivity extends Activity {
             } else {
                 combo = 0;
                 if (snug >= 0.75f) praise(0, "");
-                else Sounds.play(sounds.drop);
+                else play(sounds.drop);
             }
 
             if (!levelMode && score > best) {
@@ -644,13 +648,17 @@ public class MainActivity extends Activity {
             }
         }
 
+        private void play(AudioTrack track) {
+            if (!muted) Sounds.play(track);
+        }
+
         private void praise(int tier, String detail) {
             praiseTier = tier;
             banner = WORDS[tier] + "!";
             subBanner = detail;
             bannerStart = SystemClock.uptimeMillis();
-            Sounds.play(sounds.praise[tier]);
-            if (voiceReady && voice != null)
+            play(sounds.praise[tier]);
+            if (!muted && voiceReady && voice != null)
                 voice.speak(WORDS[tier], TextToSpeech.QUEUE_FLUSH, null, "praise");
         }
 
@@ -698,20 +706,35 @@ public class MainActivity extends Activity {
         }
 
         private void drawMenu(Canvas canvas, float w, float h, long now) {
-            String title = "BLASTER BLOCK";
-            paint.setShadowLayer(10, 0, 6, 0x80000000);
-            text(canvas, title, w / 2f, h * 0.24f, w * 0.096f, 0xFFFFFFFF);
-            paint.clearShadowLayer();
+            logo(canvas, "BLASTER", w / 2f, h * 0.14f, w * 0.16f, now);
+            logo(canvas, "BLOCK", w / 2f, h * 0.23f, w * 0.19f, now + 900);
             float s = w * 0.11f;
             for (int i = 0; i < COLORS.length; i++) {
                 float bounce = (float) Math.abs(Math.sin(now / 420.0 + i * 0.5)) * s * 0.35f;
-                tile(canvas, w / 2f - s * 3 + i * s, h * 0.31f - bounce, s, COLORS[i], 255);
+                tile(canvas, w / 2f - s * 3 + i * s, h * 0.33f - bounce, s, COLORS[i], 255);
             }
             button(canvas, w / 2f, h * 0.50f, w * 0.68f, h * 0.09f, 0xFFFF8A1F, "CLASSIC");
             button(canvas, w / 2f, h * 0.63f, w * 0.68f, h * 0.09f, 0xFF2ED158, "LEVELS");
+            button(canvas, w / 2f, h * 0.85f, w * 0.45f, h * 0.06f, 0xFF3D2A80, muted ? "SOUND: OFF" : "SOUND: ON");
             text(canvas, "Level " + unlocked() + " of " + LEVELS, w / 2f, h * 0.72f, w * 0.045f, 0xFFFFFFFF);
             text(canvas, "Classic best  " + prefs.getLong("top0", 0), w / 2f, h * 0.76f, w * 0.045f, 0xFFFFE066);
-            text(canvas, "Version 9", w / 2f, h * 0.95f, w * 0.038f, 0xFFFFFFFF);
+            text(canvas, "Version 10", w / 2f, h * 0.95f, w * 0.038f, 0xFFFFFFFF);
+        }
+
+        // Big bouncing letters in different colors with a dark outline
+        private void logo(Canvas canvas, String word, float cx, float y, float size, long now) {
+            paint.setTextSize(size);
+            float step = size * 0.78f, x = cx - step * (word.length() - 1) / 2f;
+            float edge = size * 0.05f;
+            for (int i = 0; i < word.length(); i++) {
+                String letter = word.substring(i, i + 1);
+                float up = (float) Math.sin(now / 300.0 + i * 0.6) * size * 0.05f;
+                for (int dx = -1; dx <= 1; dx++)
+                    for (int dy = -1; dy <= 1; dy++)
+                        text(canvas, letter, x + i * step + dx * edge, y + up + dy * edge, size, 0xFF1B0F4A);
+                text(canvas, letter, x + i * step, y + up + edge * 2, size, 0xFF1B0F4A);
+                text(canvas, letter, x + i * step, y + up, size, COLORS[i % COLORS.length]);
+            }
         }
 
         private float mapSize() {
@@ -823,10 +846,10 @@ public class MainActivity extends Activity {
             int[][] p = pieces[dragging];
             int color = pieceColors[dragging];
             float left = dragLeft(p), top = dragTop(p);
-            int row = Math.round((top - boardTop) / cell);
-            int col = Math.round((left - boardLeft) / cell);
+            int[] spot = target(p);
 
-            if (fits(p, row, col)) {
+            if (spot != null) {
+                int row = spot[0], col = spot[1];
                 // Light up the lines that this move would clear
                 for (int[] b : p) board[row + b[0]][col + b[1]] = color;
                 for (int i = 0; i < N; i++) {
@@ -991,6 +1014,29 @@ public class MainActivity extends Activity {
             return dragY - height(p) * cell - cell;
         }
 
+        // The nearest free spot within about one and a half cells of where the piece is held
+        private int[] target(int[][] p) {
+            float row = (dragTop(p) - boardTop) / cell, col = (dragLeft(p) - boardLeft) / cell;
+            int[] found = null;
+            float closest = 1.5f * 1.5f;
+            for (int r = 0; r < N; r++) {
+                for (int c = 0; c < N; c++) {
+                    float d = (r - row) * (r - row) + (c - col) * (c - col);
+                    if (d < closest && fits(p, r, c)) {
+                        closest = d;
+                        found = new int[]{r, c};
+                    }
+                }
+            }
+            return found;
+        }
+
+        private void release(int[][] p) {
+            int[] spot = target(p);
+            if (spot != null) place(spot[0], spot[1]);
+            dragging = -1;
+        }
+
         private boolean hit(float cx, float cy, float bw, float bh) {
             return Math.abs(dragX - cx) <= bw / 2 && Math.abs(dragY - cy) <= bh / 2;
         }
@@ -1001,6 +1047,10 @@ public class MainActivity extends Activity {
             if (screen == MENU) {
                 if (hit(w / 2f, h * 0.50f, w * 0.68f, h * 0.09f)) startClassic();
                 else if (hit(w / 2f, h * 0.63f, w * 0.68f, h * 0.09f)) screen = MAP;
+                else if (hit(w / 2f, h * 0.85f, w * 0.45f, h * 0.06f)) {
+                    muted = !muted;
+                    prefs.edit().putInt("muted", muted ? 1 : 0).apply();
+                }
             } else if (screen == MAP) {
                 float size = mapSize(), left = (w - size * 5) / 2f, top = h * 0.13f;
                 if (onBack) {
@@ -1035,6 +1085,8 @@ public class MainActivity extends Activity {
 
         @Override
         public boolean onTouchEvent(MotionEvent e) {
+            if (e.getActionMasked() != MotionEvent.ACTION_DOWN && e.getPointerId(0) != finger) return true;
+            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) finger = e.getPointerId(0);
             dragX = e.getX();
             dragY = e.getY();
             switch (e.getActionMasked()) {
@@ -1042,13 +1094,11 @@ public class MainActivity extends Activity {
                     tap();
                     break;
                 case MotionEvent.ACTION_UP:
-                    if (dragging >= 0) {
-                        int[][] p = pieces[dragging];
-                        int row = Math.round((dragTop(p) - boardTop) / cell);
-                        int col = Math.round((dragLeft(p) - boardLeft) / cell);
-                        if (fits(p, row, col)) place(row, col);
-                        dragging = -1;
-                    }
+                    if (dragging >= 0) release(pieces[dragging]);
+                    break;
+                case MotionEvent.ACTION_POINTER_UP:
+                    // The dragging finger lifted while another one is still down
+                    if (e.getActionIndex() == 0 && dragging >= 0) release(pieces[dragging]);
                     break;
                 case MotionEvent.ACTION_CANCEL:
                     dragging = -1;
