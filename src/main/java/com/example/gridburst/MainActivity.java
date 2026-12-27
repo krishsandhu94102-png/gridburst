@@ -6,6 +6,7 @@ import android.content.SharedPreferences;
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.media.AudioAttributes;
@@ -56,8 +57,86 @@ public class MainActivity extends Activity {
     static class Sounds {
         private static final int RATE = 22050;
         final AudioTrack drop = make(knock());
-        final AudioTrack blast = make(explosion(0.55, 1));
-        final AudioTrack bigBlast = make(explosion(0.95, 2));
+        // 0 Good, 1 Great, 2 Perfect, 3 Excellent, 4 Unbelievable, 5 Unexpected
+        final AudioTrack[] praise = {
+            make(good()), make(great()), make(perfect()),
+            make(excellent()), make(unbelievable()), make(unexpected())
+        };
+
+        // Adds a note that can slide from one pitch to another
+        private static void note(double[] mix, double at, double length, double from, double to, double loud) {
+            int start = (int) (RATE * at), count = (int) (RATE * length);
+            double phase = 0;
+            for (int i = 0; i < count && start + i < mix.length; i++) {
+                double t = i / (double) count;
+                phase += 2 * Math.PI * (from + (to - from) * t) / RATE;
+                double fade = Math.min(1, i / 120.0) * Math.exp(-3.5 * t);
+                mix[start + i] += loud * fade * (Math.sin(phase) + 0.3 * Math.sin(2 * phase));
+            }
+        }
+
+        private static double[] under(short[] boom, double seconds, double loud) {
+            double[] mix = new double[(int) (RATE * seconds)];
+            for (int i = 0; i < mix.length && i < boom.length; i++) mix[i] = loud * boom[i] / 30000.0;
+            return mix;
+        }
+
+        // Two soft bubbles
+        private static short[] good() {
+            double[] mix = new double[(int) (RATE * 0.3)];
+            note(mix, 0, 0.12, 500, 900, 0.45);
+            note(mix, 0.1, 0.16, 750, 1300, 0.45);
+            return pcm(mix);
+        }
+
+        // A blast with a rising pair of bells
+        private static short[] great() {
+            double[] mix = under(explosion(0.5, 1), 0.7, 0.7);
+            note(mix, 0.08, 0.3, 784, 784, 0.3);
+            note(mix, 0.2, 0.45, 1047, 1047, 0.3);
+            return pcm(mix);
+        }
+
+        // Glassy sparkle
+        private static short[] perfect() {
+            double[] mix = under(explosion(0.55, 3), 1.0, 0.65);
+            double[] notes = {1047, 1319, 1568, 2093, 2637};
+            for (int i = 0; i < notes.length; i++)
+                note(mix, 0.08 + i * 0.07, 0.4, notes[i], notes[i], 0.24);
+            return pcm(mix);
+        }
+
+        // A short fanfare
+        private static short[] excellent() {
+            double[] mix = under(explosion(0.8, 4), 1.3, 0.7);
+            note(mix, 0.05, 0.18, 523, 523, 0.3);
+            note(mix, 0.2, 0.18, 659, 659, 0.3);
+            note(mix, 0.35, 0.18, 784, 784, 0.3);
+            for (double f : new double[]{1047, 1319, 1568}) note(mix, 0.52, 0.75, f, f, 0.18);
+            return pcm(mix);
+        }
+
+        // Double boom, rising sweep and a big chord
+        private static short[] unbelievable() {
+            double[] mix = under(explosion(1.0, 5), 1.9, 0.75);
+            short[] second = explosion(1.0, 6);
+            int at = (int) (RATE * 0.45);
+            for (int i = 0; i < second.length && at + i < mix.length; i++) mix[at + i] += 0.6 * second[i] / 30000.0;
+            note(mix, 0, 0.6, 200, 1600, 0.25);
+            for (double f : new double[]{523, 784, 1047, 1319, 2093}) note(mix, 0.6, 1.25, f, f, 0.13);
+            return pcm(mix);
+        }
+
+        // A surprise whistle that drops, then booms
+        private static short[] unexpected() {
+            double[] mix = new double[(int) (RATE * 1.4)];
+            note(mix, 0, 0.35, 1900, 400, 0.4);
+            short[] boom = explosion(0.95, 2);
+            int at = (int) (RATE * 0.3);
+            for (int i = 0; i < boom.length && at + i < mix.length; i++) mix[at + i] += boom[i] / 30000.0;
+            note(mix, 0.65, 0.5, 600, 1500, 0.25);
+            return pcm(mix);
+        }
 
         // A short wooden "tock"
         private static short[] knock() {
@@ -156,6 +235,14 @@ public class MainActivity extends Activity {
             0xFFFF3D6E, 0xFFFF8A1F, 0xFFFFD21F, 0xFF2ED158, 0xFF17C8E8, 0xFF9B5CFF
         };
 
+        private static final String[] WORDS = {
+            "Good", "Great", "Perfect", "Excellent", "Unbelievable", "Unexpected"
+        };
+        private static final int[] WORD_COLORS = {
+            0xFF7CFF9B, 0xFFFFE14D, 0xFF4DE8FF, 0xFFFF9F2E, 0xFFFF4FD8, 0xFFFF5A4D
+        };
+        private int praiseTier;
+        private final Path path = new Path();
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Random random = new Random();
         private final SharedPreferences prefs;
@@ -457,21 +544,20 @@ public class MainActivity extends Activity {
                 if (allClear) bonus += 3000L * combo;
                 score += bonus;
 
-                String word = "Great";
-                if (allClear || lines >= 4 || combo >= 5) word = "Unbelievable";
-                else if (lines == 3 || combo == 4) word = "Excellent";
-                else if (lines == 2 || combo == 3) word = "Perfect";
-                praise(word, "+" + bonus + (combo > 1 ? "   Combo x" + combo : ""));
+                int tier = 1;
+                if (allClear || lines >= 4 || combo >= 5) tier = 4;
+                else if (blown > 0) tier = 5;
+                else if (lines == 3 || combo == 4) tier = 3;
+                else if (lines == 2 || combo == 3) tier = 2;
+                praise(tier, "+" + bonus + (combo > 1 ? "   Combo x" + combo : ""));
 
                 blastStart = SystemClock.uptimeMillis();
-                boolean big = lines > 1 || blown > 0 || allClear;
-                shake = cell * (big ? 0.3f : 0.14f);
-                Sounds.play(big ? sounds.bigBlast : sounds.blast);
+                shake = cell * (lines > 1 || blown > 0 || allClear ? 0.3f : 0.14f);
                 performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
             } else {
                 combo = 0;
-                Sounds.play(sounds.drop);
-                if (snug >= 0.75f) praise("Good", "");
+                if (snug >= 0.75f) praise(0, "");
+                else Sounds.play(sounds.drop);
             }
 
             if (!levelMode && score > best) {
@@ -558,11 +644,14 @@ public class MainActivity extends Activity {
             }
         }
 
-        private void praise(String word, String detail) {
-            banner = word + "!";
+        private void praise(int tier, String detail) {
+            praiseTier = tier;
+            banner = WORDS[tier] + "!";
             subBanner = detail;
             bannerStart = SystemClock.uptimeMillis();
-            if (voiceReady && voice != null) voice.speak(word, TextToSpeech.QUEUE_FLUSH, null, "praise");
+            Sounds.play(sounds.praise[tier]);
+            if (voiceReady && voice != null)
+                voice.speak(WORDS[tier], TextToSpeech.QUEUE_FLUSH, null, "praise");
         }
 
         // ---------- Drawing ----------
@@ -622,6 +711,7 @@ public class MainActivity extends Activity {
             button(canvas, w / 2f, h * 0.63f, w * 0.68f, h * 0.09f, 0xFF2ED158, "LEVELS");
             text(canvas, "Level " + unlocked() + " of " + LEVELS, w / 2f, h * 0.72f, w * 0.045f, 0xFFFFFFFF);
             text(canvas, "Classic best  " + prefs.getLong("top0", 0), w / 2f, h * 0.76f, w * 0.045f, 0xFFFFE066);
+            text(canvas, "Version 7", w / 2f, h * 0.95f, w * 0.038f, 0xFFFFFFFF);
         }
 
         private float mapSize() {
@@ -696,7 +786,7 @@ public class MainActivity extends Activity {
                 }
             }
 
-            float small = cell * 0.45f, slot = w / 3f;
+            float small = cell * 0.52f, slot = w / 3f;
             for (int i = 0; i < 3; i++) {
                 if (pieces[i] == null || i == dragging) continue;
                 float x = slot * i + (slot - width(pieces[i]) * small) / 2f;
@@ -793,10 +883,23 @@ public class MainActivity extends Activity {
                 int alpha = age < 800 ? 255 : (int) (255 * (1200 - age) / 400);
                 paint.setShadowLayer(14, 0, 6, 0xFF000000);
                 text(canvas, banner, w / 2f, y, cell * (banner.length() > 10 ? 1.05f : 1.3f) * pop,
-                     (alpha << 24) | 0x00FFE14D);
+                     (alpha << 24) | (WORD_COLORS[praiseTier] & 0x00FFFFFF));
                 if (!subBanner.isEmpty())
                     text(canvas, subBanner, w / 2f, y + cell * 0.85f, cell * 0.55f, (alpha << 24) | 0x00FFFFFF);
                 paint.clearShadowLayer();
+            }
+            if (praiseTier > 0 && age < 600) {
+                float t = age / 600f;
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(cell * 0.14f * (1 - t));
+                for (int i = 0; i < praiseTier; i++) {
+                    float half = cell * (1 + i * 0.7f + t * 3);
+                    paint.setColor((WORD_COLORS[(praiseTier + i) % WORD_COLORS.length] & 0x00FFFFFF)
+                            | ((int) (220 * (1 - t)) << 24));
+                    float cx = w / 2f, cy = boardTop + cell * 4;
+                    canvas.drawRect(cx - half, cy - half, cx + half, cy + half, paint);
+                }
+                paint.setStyle(Paint.Style.FILL);
             }
         }
 
@@ -829,13 +932,24 @@ public class MainActivity extends Activity {
             return (color & 0xFF000000) | (r << 16) | (g << 8) | b;
         }
 
-        // A square block with a raised edge
+        // A square block bevelled on all four sides
         private void tile(Canvas canvas, float x, float y, float size, int color, int alpha) {
-            int a = alpha << 24;
-            float gap = size * 0.025f, edge = size * 0.14f;
-            box(canvas, x + gap, y + gap, x + size - gap, y + size - gap, (shade(color, 0.68f) & 0x00FFFFFF) | a);
-            box(canvas, x + gap, y + gap, x + size - edge, y + size - edge, (shade(color, 1.35f) & 0x00FFFFFF) | a);
-            box(canvas, x + edge, y + edge, x + size - edge, y + size - edge, (color & 0x00FFFFFF) | a);
+            float gap = size * 0.02f, edge = size * 0.16f;
+            float l = x + gap, t = y + gap, r = x + size - gap, b = y + size - gap;
+            face(canvas, shade(color, 1.45f), alpha, l, t, r, t, r - edge, t + edge, l + edge, t + edge);
+            face(canvas, shade(color, 1.15f), alpha, l, t, l + edge, t + edge, l + edge, b - edge, l, b);
+            face(canvas, shade(color, 0.78f), alpha, r, t, r, b, r - edge, b - edge, r - edge, t + edge);
+            face(canvas, shade(color, 0.58f), alpha, l, b, l + edge, b - edge, r - edge, b - edge, r, b);
+            box(canvas, l + edge, t + edge, r - edge, b - edge, (color & 0x00FFFFFF) | (alpha << 24));
+        }
+
+        private void face(Canvas canvas, int color, int alpha, float... points) {
+            path.reset();
+            path.moveTo(points[0], points[1]);
+            for (int i = 2; i < points.length; i += 2) path.lineTo(points[i], points[i + 1]);
+            path.close();
+            paint.setColor((color & 0x00FFFFFF) | (alpha << 24));
+            canvas.drawPath(path, paint);
         }
 
         private void bombMark(Canvas canvas, float x, float y, float size) {
