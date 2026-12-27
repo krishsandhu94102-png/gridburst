@@ -57,6 +57,7 @@ public class MainActivity extends Activity {
     static class Sounds {
         private static final int RATE = 22050;
         final AudioTrack drop = make(knock());
+        final AudioTrack blast = make(explosion(0.55, 1));
         // 0 Good, 1 Great, 2 Perfect, 3 Excellent, 4 Unbelievable, 5 Unexpected
         final AudioTrack[] praise = {
             make(good()), make(great()), make(perfect()),
@@ -83,9 +84,9 @@ public class MainActivity extends Activity {
 
         // Two soft bubbles
         private static short[] good() {
-            double[] mix = new double[(int) (RATE * 0.3)];
-            note(mix, 0, 0.12, 500, 900, 0.45);
-            note(mix, 0.1, 0.16, 750, 1300, 0.45);
+            double[] mix = under(explosion(0.45, 8), 0.6, 0.65);
+            note(mix, 0.05, 0.15, 500, 900, 0.4);
+            note(mix, 0.17, 0.3, 750, 1300, 0.4);
             return pcm(mix);
         }
 
@@ -267,6 +268,8 @@ public class MainActivity extends Activity {
         private long score, best;
         private float shownScore;
         private int dragging = -1, finger;
+        private int[] spot;
+        private boolean boyVoice;
         private boolean muted;
         private float dragX, dragY;
         private float cell, boardLeft, boardTop, trayTop, swapY;
@@ -280,6 +283,7 @@ public class MainActivity extends Activity {
             super(context);
             prefs = context.getSharedPreferences("gridburst", Context.MODE_PRIVATE);
             muted = prefs.getInt("muted", 0) == 1;
+            boyVoice = prefs.getInt("girl", 0) == 0;
             voice = new TextToSpeech(context, status -> {
                 if (status == TextToSpeech.SUCCESS && voice != null) {
                     voice.setLanguage(Locale.US);
@@ -446,15 +450,6 @@ public class MainActivity extends Activity {
             return count;
         }
 
-        // Share of the piece's outer edges that rest against a wall or another block
-        private float snugness(int[][] p, int row, int col) {
-            int inner = 0;
-            for (int[] a : p)
-                for (int[] b : p)
-                    if (Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) == 1) inner++;
-            return touching(p, row, col) / (float) (p.length * 4 - inner);
-        }
-
         private double rate(int[][] p, int row, int col) {
             int[][] saved = new int[N][];
             for (int r = 0; r < N; r++) saved[r] = board[r].clone();
@@ -525,7 +520,6 @@ public class MainActivity extends Activity {
 
         private void place(int row, int col) {
             int[][] p = pieces[dragging];
-            float snug = snugness(p, row, col);
             dropped = new int[p.length][];
             for (int i = 0; i < p.length; i++) {
                 int r = row + p[i][0], c = col + p[i][1];
@@ -548,20 +542,22 @@ public class MainActivity extends Activity {
                 if (allClear) bonus += 3000L * combo;
                 score += bonus;
 
-                int tier = 1;
-                if (allClear || lines >= 4 || combo >= 5) tier = 4;
-                else if (blown > 0) tier = 5;
-                else if (lines == 3 || combo == 4) tier = 3;
-                else if (lines == 2 || combo == 3) tier = 2;
-                praise(tier, "+" + bonus + (combo > 1 ? "   Combo x" + combo : ""));
-
-                blastStart = SystemClock.uptimeMillis();
+                // By lines cleared together: 2 Good, 3 Great, 4 Perfect, 5 or more Excellent.
+                // By turns in a row: 3 Excellent, 4 Unbelievable, 5 or more Unexpected.
+                int tier = Math.min(3, lines - 2);
+                if (allClear) tier = Math.max(tier, 3);
+                if (combo >= 3) tier = Math.max(tier, Math.min(5, combo));
+                String detail = "+" + bonus + (combo > 1 ? "   Combo x" + combo : "");
+                if (tier >= 0) praise(tier, detail);
+                else {
+                    show("", detail);
+                    play(sounds.blast);
+                }
                 shake = cell * (lines > 1 || blown > 0 || allClear ? 0.3f : 0.14f);
                 performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
             } else {
                 combo = 0;
-                if (snug >= 0.75f) praise(0, "");
-                else play(sounds.drop);
+                play(sounds.drop);
             }
 
             if (!levelMode && score > best) {
@@ -652,14 +648,28 @@ public class MainActivity extends Activity {
             if (!muted) Sounds.play(track);
         }
 
-        private void praise(int tier, String detail) {
-            praiseTier = tier;
-            banner = WORDS[tier] + "!";
+        private void show(String word, String detail) {
+            praiseTier = 0;
+            banner = word;
             subBanner = detail;
             bannerStart = SystemClock.uptimeMillis();
+        }
+
+        private void praise(int tier, String detail) {
+            show(WORDS[tier] + "!", detail);
+            praiseTier = tier;
             play(sounds.praise[tier]);
-            if (!muted && voiceReady && voice != null)
-                voice.speak(WORDS[tier], TextToSpeech.QUEUE_FLUSH, null, "praise");
+            say(WORDS[tier]);
+        }
+
+        // The voice comes in just after the music hits
+        private void say(String word) {
+            if (muted) return;
+            postDelayed(() -> {
+                if (!voiceReady || voice == null) return;
+                voice.setPitch(boyVoice ? 0.72f : 1.3f);
+                voice.speak(word + "!", TextToSpeech.QUEUE_FLUSH, null, "praise");
+            }, 250);
         }
 
         // ---------- Drawing ----------
@@ -715,10 +725,11 @@ public class MainActivity extends Activity {
             }
             button(canvas, w / 2f, h * 0.50f, w * 0.68f, h * 0.09f, 0xFFFF8A1F, "CLASSIC");
             button(canvas, w / 2f, h * 0.63f, w * 0.68f, h * 0.09f, 0xFF2ED158, "LEVELS");
-            button(canvas, w / 2f, h * 0.85f, w * 0.45f, h * 0.06f, 0xFF3D2A80, muted ? "SOUND: OFF" : "SOUND: ON");
+            button(canvas, w * 0.28f, h * 0.85f, w * 0.40f, h * 0.06f, 0xFF3D2A80, muted ? "SOUND: OFF" : "SOUND: ON");
+            button(canvas, w * 0.72f, h * 0.85f, w * 0.40f, h * 0.06f, 0xFF3D2A80, boyVoice ? "VOICE: BOY" : "VOICE: GIRL");
             text(canvas, "Level " + unlocked() + " of " + LEVELS, w / 2f, h * 0.72f, w * 0.045f, 0xFFFFFFFF);
             text(canvas, "Classic best  " + prefs.getLong("top0", 0), w / 2f, h * 0.76f, w * 0.045f, 0xFFFFE066);
-            text(canvas, "Version 10", w / 2f, h * 0.95f, w * 0.038f, 0xFFFFFFFF);
+            text(canvas, "Version 11", w / 2f, h * 0.95f, w * 0.038f, 0xFFFFFFFF);
         }
 
         // Big bouncing letters in different colors with a dark outline
@@ -846,8 +857,6 @@ public class MainActivity extends Activity {
             int[][] p = pieces[dragging];
             int color = pieceColors[dragging];
             float left = dragLeft(p), top = dragTop(p);
-            int[] spot = target(p);
-
             if (spot != null) {
                 int row = spot[0], col = spot[1];
                 // Light up the lines that this move would clear
@@ -865,7 +874,7 @@ public class MainActivity extends Activity {
                 }
                 for (int[] b : p) board[row + b[0]][col + b[1]] = 0;
                 for (int[] b : p)
-                    tile(canvas, boardLeft + (col + b[1]) * cell, boardTop + (row + b[0]) * cell, cell, color, 90);
+                    tile(canvas, boardLeft + (col + b[1]) * cell, boardTop + (row + b[0]) * cell, cell, color, 150);
             }
             drawPiece(canvas, dragging, left, top, cell, 255);
         }
@@ -900,7 +909,7 @@ public class MainActivity extends Activity {
             }
 
             long age = now - bannerStart;
-            if (!banner.isEmpty() && age < 1200) {
+            if ((!banner.isEmpty() || !subBanner.isEmpty()) && age < 1200) {
                 float pop = age < 160 ? 0.5f + age / 320f : 1f;
                 float y = boardTop + cell * 4 - age * cell / 1500f;
                 int alpha = age < 800 ? 255 : (int) (255 * (1200 - age) / 400);
@@ -1014,27 +1023,29 @@ public class MainActivity extends Activity {
             return dragY - height(p) * cell - cell;
         }
 
-        // The nearest free spot within about one and a half cells of where the piece is held
-        private int[] target(int[][] p) {
+        // The free spot right under the held piece. The current spot is kept until the piece
+        // has clearly moved away, so a shaking finger cannot make the shadow jump.
+        private void aim(int[][] p) {
             float row = (dragTop(p) - boardTop) / cell, col = (dragLeft(p) - boardLeft) / cell;
-            int[] found = null;
-            float closest = 1.5f * 1.5f;
+            if (spot != null && Math.abs(spot[0] - row) < 0.65f && Math.abs(spot[1] - col) < 0.65f) return;
+            spot = null;
+            float closest = 0.85f * 0.85f;
             for (int r = 0; r < N; r++) {
                 for (int c = 0; c < N; c++) {
                     float d = (r - row) * (r - row) + (c - col) * (c - col);
                     if (d < closest && fits(p, r, c)) {
                         closest = d;
-                        found = new int[]{r, c};
+                        spot = new int[]{r, c};
                     }
                 }
             }
-            return found;
         }
 
-        private void release(int[][] p) {
-            int[] spot = target(p);
+        // Places the piece on the shadow that was on screen, not where the lifting finger slid to
+        private void drop() {
             if (spot != null) place(spot[0], spot[1]);
             dragging = -1;
+            spot = null;
         }
 
         private boolean hit(float cx, float cy, float bw, float bh) {
@@ -1047,7 +1058,11 @@ public class MainActivity extends Activity {
             if (screen == MENU) {
                 if (hit(w / 2f, h * 0.50f, w * 0.68f, h * 0.09f)) startClassic();
                 else if (hit(w / 2f, h * 0.63f, w * 0.68f, h * 0.09f)) screen = MAP;
-                else if (hit(w / 2f, h * 0.85f, w * 0.45f, h * 0.06f)) {
+                else if (hit(w * 0.72f, h * 0.85f, w * 0.40f, h * 0.06f)) {
+                    boyVoice = !boyVoice;
+                    prefs.edit().putInt("girl", boyVoice ? 0 : 1).apply();
+                    say("Unbelievable");
+                } else if (hit(w * 0.28f, h * 0.85f, w * 0.40f, h * 0.06f)) {
                     muted = !muted;
                     prefs.edit().putInt("muted", muted ? 1 : 0).apply();
                 }
@@ -1079,7 +1094,10 @@ public class MainActivity extends Activity {
                 }
             } else if (dragY >= trayTop - cell * 0.5f && dragY < trayTop + cell * 2.6f) {
                 int i = Math.max(0, Math.min(2, (int) (dragX / (w / 3f))));
-                if (pieces[i] != null) dragging = i;
+                if (pieces[i] != null) {
+                    dragging = i;
+                    spot = null;
+                }
             }
         }
 
@@ -1093,12 +1111,15 @@ public class MainActivity extends Activity {
                 case MotionEvent.ACTION_DOWN:
                     tap();
                     break;
+                case MotionEvent.ACTION_MOVE:
+                    if (dragging >= 0) aim(pieces[dragging]);
+                    break;
                 case MotionEvent.ACTION_UP:
-                    if (dragging >= 0) release(pieces[dragging]);
+                    if (dragging >= 0) drop();
                     break;
                 case MotionEvent.ACTION_POINTER_UP:
                     // The dragging finger lifted while another one is still down
-                    if (e.getActionIndex() == 0 && dragging >= 0) release(pieces[dragging]);
+                    if (e.getActionIndex() == 0 && dragging >= 0) drop();
                     break;
                 case MotionEvent.ACTION_CANCEL:
                     dragging = -1;
