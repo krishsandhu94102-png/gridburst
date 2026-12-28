@@ -43,6 +43,18 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onPause() {
+        game.setActive(false);
+        super.onPause();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        game.setActive(true);
+    }
+
+    @Override
     protected void onDestroy() {
         game.release();
         super.onDestroy();
@@ -220,7 +232,39 @@ public class MainActivity extends Activity {
             return out;
         }
 
-        private static AudioTrack make(short[] data) {
+        // A calm 8-bar loop: soft bass, plucked chords and a little melody
+        static short[] music() {
+            double beat = 0.6;
+            double[] mix = new double[(int) (RATE * beat * 32)];
+            double[][] chords = {
+                {261.6, 329.6, 392.0}, {220.0, 261.6, 329.6}, {174.6, 220.0, 261.6}, {196.0, 246.9, 293.7},
+                {261.6, 329.6, 392.0}, {164.8, 196.0, 246.9}, {174.6, 220.0, 261.6}, {196.0, 246.9, 293.7}
+            };
+            double[] tune = {
+                659, 0, 784, 659,   523, 587, 659, 0,   698, 0, 880, 698,   587, 0, 494, 587,
+                784, 0, 659, 523,   494, 587, 659, 0,   523, 698, 880, 784, 587, 0, 0, 0
+            };
+            for (int bar = 0; bar < 8; bar++) {
+                pluck(mix, bar * 4 * beat, chords[bar][0] / 2, 0.30, 1.6);
+                pluck(mix, (bar * 4 + 2) * beat, chords[bar][0] / 2, 0.22, 1.6);
+                for (int step = 0; step < 8; step++)
+                    pluck(mix, (bar * 4 + step * 0.5) * beat, chords[bar][step % 3], 0.09, 4);
+            }
+            for (int i = 0; i < tune.length; i++)
+                if (tune[i] > 0) pluck(mix, i * beat, tune[i], 0.13, 3.5);
+            return pcm(mix);
+        }
+
+        private static void pluck(double[] mix, double at, double pitch, double loud, double fade) {
+            int start = (int) (RATE * at), count = (int) (RATE * 1.0);
+            for (int i = 0; i < count && start + i < mix.length; i++) {
+                double t = i / (double) RATE;
+                double ring = Math.min(1, t * 120) * Math.exp(-fade * t) * Math.min(1, (count - i) / 2000.0);
+                mix[start + i] += loud * ring * Math.sin(2 * Math.PI * pitch * t);
+            }
+        }
+
+        static AudioTrack make(short[] data) {
             try {
                 AudioTrack track = new AudioTrack.Builder()
                         .setAudioAttributes(new AudioAttributes.Builder()
@@ -288,6 +332,8 @@ public class MainActivity extends Activity {
         private final ArrayList<Spark> sparks = new ArrayList<>();
         private final ArrayList<int[]> flashes = new ArrayList<>();   // cleared cells
         private final Sounds sounds = new Sounds();
+        private AudioTrack music;
+        private boolean musicOn, soundOn, buzzOn, settingsOpen, active = true;
         private TextToSpeech voice;
         private boolean voiceReady;
 
@@ -321,6 +367,20 @@ public class MainActivity extends Activity {
         GameView(Context context) {
             super(context);
             prefs = context.getSharedPreferences("gridburst", Context.MODE_PRIVATE);
+            musicOn = prefs.getInt("music", 1) == 1;
+            soundOn = prefs.getInt("sound", 1) == 1;
+            buzzOn = prefs.getInt("buzz", 1) == 1;
+            // The tune takes a moment to build, so it is made in the background
+            new Thread(() -> {
+                short[] data = Sounds.music();
+                post(() -> {
+                    music = Sounds.make(data);
+                    if (music == null) return;
+                    music.setLoopPoints(0, data.length, -1);
+                    music.setVolume(0.35f);
+                    updateMusic();
+                });
+            }).start();
             voice = new TextToSpeech(context, status -> {
                 if (status == TextToSpeech.SUCCESS && voice != null) {
                     voice.setLanguage(Locale.US);
@@ -330,12 +390,33 @@ public class MainActivity extends Activity {
             });
         }
 
+        void setActive(boolean nowActive) {
+            active = nowActive;
+            updateMusic();
+        }
+
+        private void updateMusic() {
+            if (music == null) return;
+            if (musicOn && active) music.play();
+            else music.pause();
+        }
+
+        private void buzz(int kind) {
+            if (buzzOn) performHapticFeedback(kind);
+        }
+
         void release() {
+            if (music != null) music.release();
+            music = null;
             if (voice != null) voice.shutdown();
             voice = null;
         }
 
         boolean back() {
+            if (settingsOpen) {
+                settingsOpen = false;
+                return true;
+            }
             if (screen == MENU) return false;
             screen = (screen == PLAY && levelMode) ? MAP : MENU;
             dragging = -1;
@@ -572,7 +653,7 @@ public class MainActivity extends Activity {
             pieces[dragging] = null;
             moves++;
             score += p.length * 10;
-            performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+            buzz(HapticFeedbackConstants.VIRTUAL_KEY);
 
             flashes.clear();
             beams.clear();
@@ -596,7 +677,7 @@ public class MainActivity extends Activity {
                     play(sounds.blast);
                 }
                 shake = cell * (lines > 1 || blown > 0 || allClear ? 0.3f : 0.14f);
-                performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                buzz(HapticFeedbackConstants.LONG_PRESS);
             } else {
                 combo = 0;
                 play(sounds.drop);
@@ -694,7 +775,7 @@ public class MainActivity extends Activity {
         }
 
         private void play(AudioTrack track) {
-            Sounds.play(track);
+            if (soundOn) Sounds.play(track);
         }
 
         private void show(String word, String detail) {
@@ -713,6 +794,7 @@ public class MainActivity extends Activity {
 
         // The voice comes in just after the music hits
         private void say(String word) {
+            if (!soundOn) return;
             postDelayed(() -> {
                 if (!voiceReady || voice == null) return;
                 voice.setPitch(1.55f);
@@ -746,6 +828,9 @@ public class MainActivity extends Activity {
             else if (screen == MAP) drawMap(canvas, w, h);
             else drawGame(canvas, w, h, now, dt);
 
+            if (screen != MAP) gear(canvas, gearX(), h * 0.07f, w * 0.05f);
+            if (settingsOpen) drawSettings(canvas, w, h);
+
             postInvalidateOnAnimation();   // keeps every animation smooth
         }
 
@@ -778,7 +863,6 @@ public class MainActivity extends Activity {
             float beat = 1 + 0.025f * (float) Math.sin(now / 350.0);
             button(canvas, w / 2f, h * 0.50f, w * 0.68f * beat, h * 0.09f * beat, 0xFFFF8A1F, "CLASSIC");
             button(canvas, w / 2f, h * 0.63f, w * 0.68f, h * 0.09f, 0xFF2ED158, "LEVELS");
-            text(canvas, "Version 16", w / 2f, h * 0.978f, w * 0.032f, 0xFFFFFFFF);
         }
 
         // Big bouncing letters in different colors with a dark outline
@@ -795,6 +879,49 @@ public class MainActivity extends Activity {
                 text(canvas, letter, x + i * step, y + up + edge * 2, size, 0xFF1B0F4A);
                 text(canvas, letter, x + i * step, y + up, size, COLORS[i % COLORS.length]);
             }
+        }
+
+        // Top right on the first screen, top middle while playing
+        private float gearX() {
+            return screen == MENU ? getWidth() * 0.89f : getWidth() * 0.5f;
+        }
+
+        private void gear(Canvas canvas, float cx, float cy, float r) {
+            paint.setColor(0xFFFFFFFF);
+            for (int i = 0; i < 8; i++)
+                canvas.drawCircle(cx + (float) Math.cos(i * Math.PI / 4) * r * 0.85f,
+                                  cy + (float) Math.sin(i * Math.PI / 4) * r * 0.85f, r * 0.24f, paint);
+            canvas.drawCircle(cx, cy, r * 0.8f, paint);
+            paint.setColor(0xFF1D5C8F);
+            canvas.drawCircle(cx, cy, r * 0.34f, paint);
+        }
+
+        private void drawSettings(Canvas canvas, float w, float h) {
+            box(canvas, 0, 0, w, h, 0xD0060D1F);
+            box(canvas, w * 0.08f, h * 0.26f, w * 0.92f, h * 0.76f, 0xFF35D0C0);
+            box(canvas, w * 0.095f, h * 0.268f, w * 0.905f, h * 0.752f, 0xFF14305A);
+            text(canvas, "SETTINGS", w / 2f, h * 0.34f, w * 0.09f, 0xFFFFFFFF);
+            toggle(canvas, w, h * 0.42f, "MUSIC", musicOn);
+            toggle(canvas, w, h * 0.52f, "SOUND", soundOn);
+            toggle(canvas, w, h * 0.62f, "VIBRATION", buzzOn);
+            button(canvas, w / 2f, h * 0.71f, w * 0.40f, h * 0.055f, 0xFF9B5CFF, "CLOSE");
+        }
+
+        private void toggle(Canvas canvas, float w, float y, String name, boolean on) {
+            button(canvas, w / 2f, y, w * 0.68f, getHeight() * 0.07f, on ? 0xFF2ED158 : 0xFF6B6788,
+                   name + (on ? ":  ON" : ":  OFF"));
+        }
+
+        private void settingsTap(float w, float h) {
+            if (hit(w / 2f, h * 0.42f, w * 0.68f, h * 0.07f)) musicOn = !musicOn;
+            else if (hit(w / 2f, h * 0.52f, w * 0.68f, h * 0.07f)) soundOn = !soundOn;
+            else if (hit(w / 2f, h * 0.62f, w * 0.68f, h * 0.07f)) buzzOn = !buzzOn;
+            else if (hit(w / 2f, h * 0.71f, w * 0.40f, h * 0.06f)) settingsOpen = false;
+            else return;
+            prefs.edit().putInt("music", musicOn ? 1 : 0).putInt("sound", soundOn ? 1 : 0)
+                    .putInt("buzz", buzzOn ? 1 : 0).apply();
+            updateMusic();
+            play(sounds.drop);
         }
 
         private float mapSize() {
@@ -1232,7 +1359,22 @@ public class MainActivity extends Activity {
         private void tap() {
             float w = getWidth(), h = getHeight();
             boolean onBack = hit(w * 0.11f, h * 0.07f, w * 0.18f, w * 0.12f);
+            if (settingsOpen) {
+                settingsTap(w, h);
+                return;
+            }
+            if (screen != MAP && !gameOver && !levelWon && hit(gearX(), h * 0.07f, w * 0.14f, w * 0.12f)) {
+                settingsOpen = true;
+                play(sounds.drop);
+                return;
+            }
+            if (screen == MENU && hit(gearX(), h * 0.07f, w * 0.14f, w * 0.12f)) {
+                settingsOpen = true;
+                return;
+            }
             if (screen == MENU) {
+                if (hit(w / 2f, h * 0.50f, w * 0.68f, h * 0.09f)
+                        || hit(w / 2f, h * 0.63f, w * 0.68f, h * 0.09f)) play(sounds.drop);
                 if (hit(w / 2f, h * 0.50f, w * 0.68f, h * 0.09f)) startClassic();
                 else if (hit(w / 2f, h * 0.63f, w * 0.68f, h * 0.09f)) screen = MAP;
             } else if (screen == MAP) {
