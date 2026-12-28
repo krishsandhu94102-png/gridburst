@@ -55,7 +55,7 @@ public class MainActivity extends Activity {
 
     // Sounds are generated in code, so the game needs no audio files
     static class Sounds {
-        private static final int RATE = 22050;
+        private static final int RATE = 44100;
         final AudioTrack drop = make(knock());
         final AudioTrack blast = make(explosion(0.55, 1));
         // 0 Good, 1 Great, 2 Perfect, 3 Excellent, 4 Unbelievable, 5 Unexpected
@@ -72,7 +72,7 @@ public class MainActivity extends Activity {
                 double t = i / (double) count;
                 phase += 2 * Math.PI * (from + (to - from) * t) / RATE;
                 double fade = Math.min(1, i / 120.0) * Math.exp(-3.5 * t);
-                mix[start + i] += loud * fade * (Math.sin(phase) + 0.3 * Math.sin(2 * phase));
+                mix[start + i] += loud * fade * (Math.sin(phase) + 0.12 * Math.sin(2 * phase));
             }
         }
 
@@ -123,7 +123,7 @@ public class MainActivity extends Activity {
             short[] second = explosion(1.0, 6);
             int at = (int) (RATE * 0.45);
             for (int i = 0; i < second.length && at + i < mix.length; i++) mix[at + i] += 0.6 * second[i] / 30000.0;
-            note(mix, 0, 0.6, 200, 1600, 0.25);
+            note(mix, 0, 0.6, 262, 1047, 0.2);
             for (double f : new double[]{262, 523, 784, 1047, 1319}) note(mix, 0.6, 1.25, f, f, 0.13);
             return pcm(mix);
         }
@@ -131,7 +131,7 @@ public class MainActivity extends Activity {
         // A surprise whistle that drops, then booms
         private static short[] unexpected() {
             double[] mix = new double[(int) (RATE * 1.4)];
-            note(mix, 0, 0.35, 900, 300, 0.35);
+            note(mix, 0, 0.3, 392, 784, 0.3);
             short[] boom = explosion(0.95, 2);
             int at = (int) (RATE * 0.3);
             for (int i = 0; i < boom.length && at + i < mix.length; i++) mix[at + i] += boom[i] / 30000.0;
@@ -152,33 +152,31 @@ public class MainActivity extends Activity {
             return pcm(mix);
         }
 
-        // A warm "boom-whoosh" with a happy rising chord, with no sharp clicks or hiss
+        // A clean marimba-like chord over a soft low thump. No noise, so nothing hisses or clicks.
         private static short[] explosion(double seconds, int seed) {
-            double[] mix = new double[(int) (RATE * seconds)];
-            Random random = new Random(seed);
-            double phase = 0, low = 0, lower = 0;
+            double[] mix = new double[(int) (RATE * (seconds + 0.25))];
+            double phase = 0;
             for (int i = 0; i < mix.length; i++) {
                 double t = i / (double) RATE;
-                phase += 2 * Math.PI * (70 + 110 * Math.exp(-14 * t)) / RATE;
-                low += 0.10 * (random.nextDouble() * 2 - 1 - low);
-                lower += 0.10 * (low - lower);
-                double start = Math.min(1, t * 150);
-                mix[i] = start * (0.55 * Math.sin(phase) * Math.exp(-9 * t / seconds)
-                        + 1.6 * lower * Math.exp(-7 * t / seconds));
+                phase += 2 * Math.PI * (80 + 80 * Math.exp(-18 * t)) / RATE;
+                mix[i] = 0.35 * Math.min(1, t * 200) * Math.sin(phase) * Math.exp(-14 * t);
             }
-            double[] chord = {523, 659, 784, 1047};
-            for (int n = 0; n < chord.length; n++) {
-                int from = (int) (RATE * (0.02 + n * 0.045));
-                for (int i = 0; from + i < mix.length; i++) {
-                    double t = i / (double) RATE;
-                    mix[from + i] += 0.17 * Math.min(1, t * 200) * Math.exp(-9 * t / seconds)
-                            * Math.sin(2 * Math.PI * chord[n] * t);
-                }
-            }
+            double base = 523.25 * Math.pow(2, (seed % 3) / 12.0);
+            double[] steps = {1, 1.25, 1.5, 2};
+            for (int n = 0; n < steps.length; n++) bell(mix, n * 0.055, base * steps[n], 0.22);
             return pcm(mix);
         }
 
-        // Every sound gets the same comfortable loudness, without distortion
+        private static void bell(double[] mix, double at, double pitch, double loud) {
+            int start = (int) (RATE * at);
+            for (int i = 0; start + i < mix.length; i++) {
+                double t = i / (double) RATE;
+                double ring = Math.min(1, t * 250) * Math.exp(-7 * t);
+                mix[start + i] += loud * ring * (Math.sin(2 * Math.PI * pitch * t)
+                        + 0.18 * Math.sin(4 * Math.PI * pitch * t) * Math.exp(-10 * t));
+            }
+        }
+
         private static short[] pcm(double[] mix) {
             double peak = 0.001;
             for (double v : mix) peak = Math.max(peak, Math.abs(v));
@@ -275,6 +273,10 @@ public class MainActivity extends Activity {
         private float shownScore;
         private int dragging = -1, finger;
         private int[] spot;
+        private int returning = -1;
+        private float returnX, returnY;
+        private long returnStart;
+        private final ArrayList<Integer> beams = new ArrayList<>();   // rows 0-7, columns 8-15
         private float dragX, dragY;
         private float cell, boardLeft, boardTop, trayTop, swapY;
         private float shake;
@@ -331,7 +333,9 @@ public class MainActivity extends Activity {
             gameOver = false;
             levelWon = false;
             dragging = -1;
+            returning = -1;
             dropped = null;
+            beams.clear();
             banner = "";
             sparks.clear();
             flashes.clear();
@@ -536,6 +540,7 @@ public class MainActivity extends Activity {
             performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
 
             flashes.clear();
+            beams.clear();
             int lines = clearLines();
             if (lines > 0) {
                 combo++;
@@ -595,8 +600,14 @@ public class MainActivity extends Activity {
                     if (board[i][j] == 0) fullRow = false;
                     if (board[j][i] == 0) fullCol = false;
                 }
-                if (fullRow) lines++;
-                if (fullCol) lines++;
+                if (fullRow) {
+                    lines++;
+                    beams.add(i);
+                }
+                if (fullCol) {
+                    lines++;
+                    beams.add(N + i);
+                }
                 for (int j = 0; j < N; j++) {
                     if (fullRow && !gone[i][j]) {
                         gone[i][j] = true;
@@ -624,7 +635,8 @@ public class MainActivity extends Activity {
             for (int[] q : queue) {
                 int r = q[0], c = q[1];
                 burst(r, c, board[r][c]);
-                flashes.add(q);
+                flashes.add(new int[]{r, c, board[r][c],
+                        35 * (Math.abs(r - dropped[0][0]) + Math.abs(c - dropped[0][1]))});
                 if (star[r][c]) starsLeft--;
                 board[r][c] = 0;
                 bomb[r][c] = false;
@@ -634,7 +646,7 @@ public class MainActivity extends Activity {
         }
 
         private void burst(int r, int c, int color) {
-            for (int i = 0; i < 6; i++) {
+            for (int i = 0; i < 4; i++) {
                 Spark s = new Spark();
                 s.x = boardLeft + (c + 0.5f) * cell;
                 s.y = boardTop + (r + 0.5f) * cell;
@@ -668,10 +680,10 @@ public class MainActivity extends Activity {
         private void say(String word) {
             postDelayed(() -> {
                 if (!voiceReady || voice == null) return;
-                voice.setPitch(1.1f);
-                voice.setSpeechRate(1.15f);
-                voice.speak(word + "!", TextToSpeech.QUEUE_FLUSH, null, "praise");
-            }, 250);
+                voice.setPitch(1.0f);
+                voice.setSpeechRate(0.95f);
+                voice.speak(word, TextToSpeech.QUEUE_FLUSH, null, "praise");
+            }, 420);
         }
 
         // ---------- Drawing ----------
@@ -683,7 +695,7 @@ public class MainActivity extends Activity {
             boardTop = h * 0.22f;
             trayTop = boardTop + cell * N + cell * 0.55f;
             swapY = Math.min(h - cell * 0.9f, trayTop + cell * 3.3f);
-            sky = new LinearGradient(0, 0, 0, h, 0xFF6A2CC9, 0xFF1565C0, Shader.TileMode.CLAMP);
+            sky = new LinearGradient(0, 0, 0, h, 0xFF123A6B, 0xFF0B7A75, Shader.TileMode.CLAMP);
             paint.setTypeface(Typeface.DEFAULT_BOLD);
         }
 
@@ -706,18 +718,21 @@ public class MainActivity extends Activity {
             paint.setShader(sky);
             canvas.drawRect(0, 0, w, h, paint);
             paint.setShader(null);
-            // Colorful squares floating slowly upwards
-            for (int i = 0; i < 22; i++) {
-                float size = w * (0.03f + (i % 5) * 0.015f);
-                float x = (i * 0.618f % 1f) * w + (float) Math.sin(now / 1700.0 + i) * w * 0.03f;
-                float travel = h + size * 2;
-                float y = travel - ((now * (0.02f + (i % 4) * 0.008f) + i * travel / 22f) % travel) - size;
-                paint.setColor((COLORS[i % COLORS.length] & 0x00FFFFFF) | 0x38000000);
-                canvas.drawRect(x, y, x + size, y + size, paint);
+            // Big soft lights drifting slowly
+            for (int i = 0; i < 14; i++) {
+                float radius = w * (0.05f + (i % 4) * 0.03f);
+                float x = (i * 0.618f % 1f) * w + (float) Math.sin(now / 3200.0 + i) * w * 0.05f;
+                float travel = h + radius * 2;
+                float y = travel - ((now * (0.008f + (i % 3) * 0.004f) + i * travel / 14f) % travel) - radius;
+                paint.setColor((COLORS[i % COLORS.length] & 0x00FFFFFF) | 0x12000000);
+                canvas.drawCircle(x, y, radius, paint);
+                canvas.drawCircle(x, y, radius * 0.6f, paint);
             }
         }
 
         private void drawMenu(Canvas canvas, float w, float h, long now) {
+            paint.setColor(0x14FFFFFF);
+            for (int i = 3; i >= 1; i--) canvas.drawCircle(w / 2f, h * 0.19f, w * 0.17f * i, paint);
             logo(canvas, "BLASTER", w / 2f, h * 0.14f, w * 0.16f, now);
             logo(canvas, "BLOCK", w / 2f, h * 0.23f, w * 0.19f, now + 900);
             float s = w * 0.11f;
@@ -725,9 +740,10 @@ public class MainActivity extends Activity {
                 float bounce = (float) Math.abs(Math.sin(now / 420.0 + i * 0.5)) * s * 0.35f;
                 tile(canvas, w / 2f - s * 3 + i * s, h * 0.33f - bounce, s, COLORS[i], 255);
             }
-            button(canvas, w / 2f, h * 0.50f, w * 0.68f, h * 0.09f, 0xFFFF8A1F, "CLASSIC");
+            float beat = 1 + 0.025f * (float) Math.sin(now / 350.0);
+            button(canvas, w / 2f, h * 0.50f, w * 0.68f * beat, h * 0.09f * beat, 0xFFFF8A1F, "CLASSIC");
             button(canvas, w / 2f, h * 0.63f, w * 0.68f, h * 0.09f, 0xFF2ED158, "LEVELS");
-            text(canvas, "Version 13", w / 2f, h * 0.978f, w * 0.032f, 0xFFFFFFFF);
+            text(canvas, "Version 14", w / 2f, h * 0.978f, w * 0.032f, 0xFFFFFFFF);
         }
 
         // Big bouncing letters in different colors with a dark outline
@@ -796,12 +812,12 @@ public class MainActivity extends Activity {
 
             box(canvas, boardLeft - cell * 0.1f, boardTop - cell * 0.1f,
                 boardLeft + cell * N + cell * 0.1f, boardTop + cell * N + cell * 0.1f, 0xFFFFFFFF);
-            box(canvas, boardLeft, boardTop, boardLeft + cell * N, boardTop + cell * N, 0xFF2A1B5E);
+            box(canvas, boardLeft, boardTop, boardLeft + cell * N, boardTop + cell * N, 0xFF10243F);
             for (int r = 0; r < N; r++) {
                 for (int c = 0; c < N; c++) {
                     float x = boardLeft + c * cell, y = boardTop + r * cell;
                     if (board[r][c] == 0) {
-                        box(canvas, x + 2, y + 2, x + cell - 2, y + cell - 2, 0xFF1B1140);
+                        box(canvas, x + 2, y + 2, x + cell - 2, y + cell - 2, 0xFF0A1830);
                     } else {
                         tile(canvas, x, y, cell, board[r][c], 255);
                         if (star[r][c]) text(canvas, "★", x + cell / 2, y + cell * 0.7f, cell * 0.55f, 0xFFFFFFFF);
@@ -822,7 +838,9 @@ public class MainActivity extends Activity {
             for (int i = 0; i < 3; i++) {
                 if (pieces[i] == null || i == dragging) continue;
                 float x = slot * i + (slot - width(pieces[i]) * small) / 2f;
-                drawPiece(canvas, i, x, trayTop, small, 255);
+                float t = i == returning ? Math.min(1, (now - returnStart) / 180f) : 1;
+                drawPiece(canvas, i, returnX + (x - returnX) * t, returnY + (trayTop - returnY) * t,
+                          cell + (small - cell) * t, 255);
             }
 
             button(canvas, w / 2f, swapY, cell * 3.4f, cell * 0.9f,
@@ -854,39 +872,77 @@ public class MainActivity extends Activity {
         private void drawDragged(Canvas canvas) {
             int[][] p = pieces[dragging];
             int color = pieceColors[dragging];
-            float left = dragLeft(p), top = dragTop(p);
-            if (spot != null) {
-                int row = spot[0], col = spot[1];
-                // Light up the lines that this move would clear
-                for (int[] b : p) board[row + b[0]][col + b[1]] = color;
-                for (int i = 0; i < N; i++) {
-                    boolean fullRow = true, fullCol = true;
-                    for (int j = 0; j < N; j++) {
-                        if (board[i][j] == 0) fullRow = false;
-                        if (board[j][i] == 0) fullCol = false;
-                    }
-                    if (fullRow) box(canvas, boardLeft, boardTop + i * cell, boardLeft + N * cell,
-                                     boardTop + (i + 1) * cell, 0x88FFFFFF);
-                    if (fullCol) box(canvas, boardLeft + i * cell, boardTop, boardLeft + (i + 1) * cell,
-                                     boardTop + N * cell, 0x88FFFFFF);
-                }
-                for (int[] b : p) board[row + b[0]][col + b[1]] = 0;
-                for (int[] b : p)
-                    tile(canvas, boardLeft + (col + b[1]) * cell, boardTop + (row + b[0]) * cell, cell, color, 150);
+
+            if (spot == null) {
+                // No room here: the piece floats, see-through, with a red frame
+                float left = dragLeft(p), top = dragTop(p);
+                drawPiece(canvas, dragging, left, top, cell, 150);
+                for (int[] b : p) frame(canvas, left + b[1] * cell, top + b[0] * cell, cell, 0xFFFF4040);
+                return;
             }
+            int row = spot[0], col = spot[1];
+            // Light up the lines that this move would clear
+            for (int[] b : p) board[row + b[0]][col + b[1]] = color;
+            for (int i = 0; i < N; i++) {
+                boolean fullRow = true, fullCol = true;
+                for (int j = 0; j < N; j++) {
+                    if (board[i][j] == 0) fullRow = false;
+                    if (board[j][i] == 0) fullCol = false;
+                }
+                if (fullRow) box(canvas, boardLeft, boardTop + i * cell, boardLeft + N * cell,
+                                 boardTop + (i + 1) * cell, 0x66FFFFFF);
+                if (fullCol) box(canvas, boardLeft + i * cell, boardTop, boardLeft + (i + 1) * cell,
+                                 boardTop + N * cell, 0x66FFFFFF);
+            }
+            for (int[] b : p) board[row + b[0]][col + b[1]] = 0;
+            // The piece snaps onto the exact squares it will fill
+            float left = boardLeft + col * cell, top = boardTop + row * cell;
             drawPiece(canvas, dragging, left, top, cell, 255);
+            for (int[] b : p) frame(canvas, left + b[1] * cell, top + b[0] * cell, cell, 0xFFFFFFFF);
+        }
+
+        private void frame(Canvas canvas, float x, float y, float size, int color) {
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(size * 0.07f);
+            paint.setColor(color);
+            canvas.drawRect(x + 2, y + 2, x + size - 2, y + size - 2, paint);
+            paint.setStyle(Paint.Style.FILL);
         }
 
         private void drawEffects(Canvas canvas, float w, long now, float dt) {
             long since = now - blastStart;
             if (since < 420) {
+                // A glowing beam runs along every cleared line
                 float t = since / 420f;
-                int alpha = (int) (255 * (1 - t));
+                for (int line : beams) {
+                    float thick = cell * (0.5f * (1 - t));
+                    float mid = (line % N + 0.5f) * cell, reach = N * cell / 2f * Math.min(1, t * 3);
+                    for (int layer = 0; layer < 3; layer++) {
+                        float half = thick * (1 - layer * 0.3f);
+                        int color = ((int) ((90 + layer * 70) * (1 - t)) << 24) | (layer == 2 ? 0x00FFFFFF : 0x0066F0FF);
+                        float center = N * cell / 2f;
+                        if (line < N) box(canvas, boardLeft + center - reach, boardTop + mid - half,
+                                          boardLeft + center + reach, boardTop + mid + half, color);
+                        else box(canvas, boardLeft + mid - half, boardTop + center - reach,
+                                 boardLeft + mid + half, boardTop + center + reach, color);
+                    }
+                }
+            }
+            if (since < 900) {
+                // Blocks pop one after another, spreading out from where you placed
                 for (int[] f : flashes) {
+                    float t = (since - f[3]) / 300f;
+                    if (t >= 1) continue;
                     float cx = boardLeft + (f[1] + 0.5f) * cell, cy = boardTop + (f[0] + 0.5f) * cell;
-                    float half = cell * 0.5f * (1 + t * 0.5f);
-                    box(canvas, cx - half, cy - half, cx + half, cy + half,
-                        ((alpha * alpha / 255) << 24) | 0x00FFF3B0);
+                    float grow = t < 0 ? 1 : t < 0.3f ? 1 + t : 1.3f * (1 - (t - 0.3f) / 0.7f);
+                    float size = cell * grow;
+                    tile(canvas, cx - size / 2, cy - size / 2, size, f[2], 255);
+                    if (t >= 0) {
+                        box(canvas, cx - size / 2, cy - size / 2, cx + size / 2, cy + size / 2,
+                            ((int) (220 * (1 - t)) << 24) | 0x00FFFFFF);
+                        frame(canvas, cx - cell * (0.5f + t / 2), cy - cell * (0.5f + t / 2), cell * (1 + t),
+                              ((int) (200 * (1 - t)) << 24) | (f[2] & 0x00FFFFFF));
+                    }
                 }
             }
 
@@ -901,9 +957,11 @@ public class MainActivity extends Activity {
                     it.remove();
                     continue;
                 }
-                float half = s.size * s.life / 2;
-                box(canvas, s.x - half, s.y - half, s.x + half, s.y + half,
-                    (s.color & 0x00FFFFFF) | ((int) (s.life * 255) << 24));
+                float radius = s.size * s.life * 0.6f;
+                paint.setColor((s.color & 0x00FFFFFF) | ((int) (s.life * 255) << 24));
+                canvas.drawCircle(s.x, s.y, radius, paint);
+                paint.setColor(0x00FFFFFF | ((int) (s.life * 230) << 24));
+                canvas.drawCircle(s.x, s.y, radius * 0.45f, paint);
             }
 
             long age = now - bannerStart;
@@ -952,7 +1010,7 @@ public class MainActivity extends Activity {
         }
 
         private void backButton(Canvas canvas, float h) {
-            button(canvas, getWidth() * 0.11f, h * 0.07f, getWidth() * 0.16f, getWidth() * 0.09f, 0xFF3D2A80, "◀");
+            button(canvas, getWidth() * 0.11f, h * 0.07f, getWidth() * 0.16f, getWidth() * 0.09f, 0xFF1D5C8F, "◀");
         }
 
         private static int shade(int color, float factor) {
@@ -1027,7 +1085,7 @@ public class MainActivity extends Activity {
             float row = (dragTop(p) - boardTop) / cell, col = (dragLeft(p) - boardLeft) / cell;
             if (spot != null && Math.abs(spot[0] - row) < 0.52f && Math.abs(spot[1] - col) < 0.52f) return;
             spot = null;
-            float closest = 0.85f * 0.85f;
+            float closest = 0.72f * 0.72f;
             for (int r = 0; r < N; r++) {
                 for (int c = 0; c < N; c++) {
                     float d = (r - row) * (r - row) + (c - col) * (c - col);
@@ -1041,7 +1099,14 @@ public class MainActivity extends Activity {
 
         // Places the piece on the shadow that was on screen, not where the lifting finger slid to
         private void drop() {
-            if (spot != null) place(spot[0], spot[1]);
+            if (spot != null) {
+                place(spot[0], spot[1]);
+            } else if (pieces[dragging] != null) {
+                returning = dragging;
+                returnX = dragLeft(pieces[dragging]);
+                returnY = dragTop(pieces[dragging]);
+                returnStart = SystemClock.uptimeMillis();
+            }
             dragging = -1;
             spot = null;
         }
@@ -1086,6 +1151,7 @@ public class MainActivity extends Activity {
                 int i = Math.max(0, Math.min(2, (int) (dragX / (w / 3f))));
                 if (pieces[i] != null) {
                     dragging = i;
+                    returning = -1;
                     spot = null;
                 }
             }
