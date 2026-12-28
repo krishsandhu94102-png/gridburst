@@ -75,7 +75,7 @@ public class MainActivity extends Activity {
     // Effects and voice are free CC0 recordings (see SOUNDS.md)
     static class Sounds {
         private static final int RATE = 44100;
-        final AudioTrack pick, drop, blast, over, again, best, win;
+        final AudioTrack pick, drop, blast, blast2, over, again, best, win;
         // 0 Good, 1 Great, 2 Perfect, 3 Excellent, 4 Unbelievable, 5 Unexpected
         final AudioTrack[] praise;
 
@@ -83,6 +83,7 @@ public class MainActivity extends Activity {
             pick = load(context, "pick");
             drop = load(context, "place");
             blast = load(context, "blast");
+            blast2 = load(context, "blast2");
             over = load(context, "over");
             again = load(context, "again");
             best = load(context, "best");
@@ -195,6 +196,9 @@ public class MainActivity extends Activity {
         private float shownScore;
         private int dragging = -1, finger;
         private int[] spot;
+        private int[] settled;                // the last shadow the finger really rested on
+        private long spotSince, leftSettled;
+        private int round;                    // lets a new game cancel old delayed sounds
         private int returning = -1;
         private long overStart, startBest;
         private float returnX, returnY;
@@ -283,6 +287,10 @@ public class MainActivity extends Activity {
         // ---------- Game logic ----------
 
         private void reset() {
+
+            round++;
+
+            stopJingles();
             for (int r = 0; r < N; r++)
                 for (int c = 0; c < N; c++) {
                     board[r][c] = 0;
@@ -349,6 +357,13 @@ public class MainActivity extends Activity {
                 }
             }
             starsLeft = starsTotal;
+        }
+
+        private void later(Runnable action, long millis) {
+            int game = round;
+            postDelayed(() -> {
+                if (game == round && screen == PLAY) action.run();
+            }, millis);
         }
 
         // Fills empty slots, or replaces the remaining pieces after a swap
@@ -526,7 +541,7 @@ public class MainActivity extends Activity {
                 if (tier >= 0) praise(tier, detail);
                 else {
                     show("", detail);
-                    play(sounds.blast);
+                    play(combo > 1 ? sounds.blast2 : sounds.blast);
                 }
                 shake = cell * (lines > 1 || blown > 0 || allClear ? 0.3f : 0.14f);
                 buzz(HapticFeedbackConstants.LONG_PRESS);
@@ -555,7 +570,7 @@ public class MainActivity extends Activity {
             if (earned > prefs.getInt("stars" + level, 0)) edit.putInt("stars" + level, earned);
             if (level < LEVELS && level + 1 > unlocked()) edit.putInt("unlocked", level + 1);
             edit.apply();
-            postDelayed(() -> play(sounds.win), 1500);
+            later(() -> play(sounds.win), 1500);
         }
 
         // Clears full lines. A cleared bomb also takes its neighbours, in a chain.
@@ -631,6 +646,12 @@ public class MainActivity extends Activity {
             if (soundOn) Sounds.play(track);
         }
 
+        private void stopJingles() {
+            for (AudioTrack t : new AudioTrack[]{sounds.over, sounds.win, sounds.best}) {
+                if (t != null && t.getState() == AudioTrack.STATE_INITIALIZED) t.stop();
+            }
+        }
+
         private void show(String word, String detail) {
             praiseTier = 0;
             banner = word;
@@ -650,8 +671,8 @@ public class MainActivity extends Activity {
             if (!soundOn) return;
             postDelayed(() -> {
                 if (!voiceReady || voice == null) return;
-                voice.setPitch(1.55f);
-                voice.setSpeechRate(1.15f);
+                voice.setPitch(1.3f);
+                voice.setSpeechRate(1.05f);
                 voice.speak(word + "!", TextToSpeech.QUEUE_FLUSH, null, "praise");
             }, 420);
         }
@@ -886,13 +907,13 @@ public class MainActivity extends Activity {
             // No space and no swaps left: play the sound, then pop up the panel
             if (gameOver && overStart == 0) {
                 overStart = now + 1700;
-                postDelayed(() -> play(sounds.over), 150);
-                postDelayed(() -> play(sounds.again), 2950);
-                if (!levelMode && score > startBest) postDelayed(() -> {
+                later(() -> play(sounds.over), 150);
+                later(() -> play(sounds.again), 3500);
+                if (!levelMode && score > startBest) later(() -> {
                     show(WORDS[3] + "!", "");
                     praiseTier = 3;
                     play(sounds.best);
-                }, 3700);
+                }, 4100);
             }
             if (gameOver && now < overStart) {
                 float in = Math.min(1, (now - overStart + 1700) / 220f);
@@ -1187,6 +1208,7 @@ public class MainActivity extends Activity {
         private void aim(int[][] p) {
             float row = (dragTop(p) - boardTop) / cell, col = (dragLeft(p) - boardLeft) / cell;
             if (spot != null && Math.abs(spot[0] - row) < 0.52f && Math.abs(spot[1] - col) < 0.52f) return;
+            int[] before = spot;
             spot = null;
             float closest = 0.72f * 0.72f;
             for (int r = 0; r < N; r++) {
@@ -1198,10 +1220,28 @@ public class MainActivity extends Activity {
                     }
                 }
             }
+            boolean same = before == null ? spot == null
+                    : spot != null && before[0] == spot[0] && before[1] == spot[1];
+            if (same) return;
+            long now = SystemClock.uptimeMillis();
+            if (before != null && now - spotSince >= 120) {
+                settled = before;
+                leftSettled = now;
+            }
+            spotSince = now;
+        }
+
+        // A lifting fingertip rolls, which used to push the piece one square over at the
+        // very last moment. Such a late slip is undone.
+        private void undoLiftSlip() {
+            if (settled == null || SystemClock.uptimeMillis() - leftSettled > 90) return;
+            if (spot != null && (Math.abs(spot[0] - settled[0]) > 1 || Math.abs(spot[1] - settled[1]) > 1)) return;
+            if (fits(pieces[dragging], settled[0], settled[1])) spot = settled;
         }
 
         // Places the piece on the shadow that was on screen, not where the lifting finger slid to
         private void drop() {
+            undoLiftSlip();
             if (spot != null) {
                 place(spot[0], spot[1]);
             } else if (pieces[dragging] != null) {
@@ -1272,6 +1312,7 @@ public class MainActivity extends Activity {
                     dragging = i;
                     returning = -1;
                     spot = null;
+                    settled = null;
                     play(sounds.pick);
                 }
             }

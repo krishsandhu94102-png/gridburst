@@ -9,3 +9,5 @@ https://github.com/Legerdo/open-game-sfx-index
 are by MintoDog, CC0 1.0, from https://opengameart.org/content/cozy-puzzle-in-game-1 and
 https://opengameart.org/content/cozy-puzzle-jingle-result, taken from the mirror
 https://github.com/zuujis-cc0/opengameart-music
+
+Since v22 the pick, place, blast and praise sounds are synthesized for this game (with CC0 Kenney glass hits layered into the blasts).
