@@ -6,9 +6,19 @@ android {
     namespace 'com.example.gridburst'
     compileSdk 36
 
+    signingConfigs {
+        test {
+            // One fixed place, so every build is signed with the same saved key
+            storeFile file(System.getenv('HOME') + '/.blaster/test.keystore')
+            storePassword 'android'
+            keyAlias 'blaster'
+            keyPassword 'android'
+        }
+    }
+
     buildTypes {
         release {
-            signingConfig signingConfigs.debug
+            signingConfig signingConfigs.test
         }
     }
 
@@ -21,7 +31,7 @@ android {
         applicationId 'com.mygames.gridburst'
         minSdk 24
         targetSdk 36
-        versionCode 17
-        versionName '17.0'
+        versionCode 18
+        versionName '18.0'
     }
 }

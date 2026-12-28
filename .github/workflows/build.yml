@@ -14,11 +14,17 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
-      # Keeps the same test signing key, so a new APK can install over the old one
+      # The signing key is made once and then reused, so new versions install over old ones
       - uses: actions/cache@v4
         with:
-          path: ~/.android/debug.keystore
-          key: debug-keystore-v1
+          path: ~/.blaster/test.keystore
+          key: blaster-signing-key-v1
+      - run: |
+          if [ ! -f ~/.blaster/test.keystore ]; then
+            mkdir -p ~/.blaster
+            keytool -genkeypair -keystore ~/.blaster/test.keystore -storepass android -keypass android \
+              -alias blaster -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Blaster Block"
+          fi
       - run: gradle assembleRelease
       - uses: actions/upload-artifact@v4
         with:
