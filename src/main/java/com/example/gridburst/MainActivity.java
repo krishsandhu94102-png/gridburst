@@ -58,6 +58,7 @@ public class MainActivity extends Activity {
         private static final int RATE = 44100;
         final AudioTrack drop = make(knock());
         final AudioTrack over = make(gameOver());
+        final AudioTrack again = make(again());
         final AudioTrack blast = make(explosion(0.55, 1));
         // 0 Good, 1 Great, 2 Perfect, 3 Excellent, 4 Unbelievable, 5 Unexpected
         final AudioTrack[] praise = {
@@ -171,12 +172,30 @@ public class MainActivity extends Activity {
             return pcm(mix);
         }
 
-        // "Too too too too tooo", stepping down
+        // "Oh no!": a heavy thud, then "too too toooo" sliding and wobbling down
         private static short[] gameOver() {
-            double[] mix = new double[(int) (RATE * 1.7)];
-            double[] notes = {587, 523, 466, 415, 349};
-            for (int n = 0; n < notes.length; n++)
-                note(mix, n * 0.22, n == 4 ? 0.7 : 0.18, notes[n], notes[n], 0.4);
+            double[] mix = new double[(int) (RATE * 2.1)];
+            note(mix, 0, 0.35, 160, 55, 0.7);
+            note(mix, 0.3, 0.24, 466, 440, 0.45);
+            note(mix, 0.58, 0.24, 415, 392, 0.45);
+            double phase = 0;
+            int from = (int) (RATE * 0.88);
+            for (int i = 0; from + i < mix.length; i++) {
+                double t = i / (double) RATE;
+                double pitch = 370 - 150 * t / 1.2 + 14 * Math.sin(2 * Math.PI * 7 * t);
+                phase += 2 * Math.PI * pitch / RATE;
+                double fade = Math.min(1, t * 80) * Math.max(0, 1 - t / 1.2);
+                mix[from + i] += 0.5 * fade * (Math.sin(phase) + 0.3 * Math.sin(2 * phase));
+            }
+            return pcm(mix);
+        }
+
+        // A bright "come on, try again" when the buttons appear
+        private static short[] again() {
+            double[] mix = new double[(int) (RATE * 0.8)];
+            bell(mix, 0, 523, 0.25);
+            bell(mix, 0.1, 659, 0.25);
+            bell(mix, 0.2, 1047, 0.3);
             return pcm(mix);
         }
 
@@ -287,7 +306,7 @@ public class MainActivity extends Activity {
         private int dragging = -1, finger;
         private int[] spot;
         private int returning = -1;
-        private long overStart;
+        private long overStart, startBest;
         private float returnX, returnY;
         private long returnStart;
         private final ArrayList<Integer> beams = new ArrayList<>();   // rows 0-7, columns 8-15
@@ -362,6 +381,7 @@ public class MainActivity extends Activity {
             reset();
             levelMode = false;
             best = prefs.getLong("top0", 0);
+            startBest = best;
             deal(true);
         }
 
@@ -695,8 +715,8 @@ public class MainActivity extends Activity {
         private void say(String word) {
             postDelayed(() -> {
                 if (!voiceReady || voice == null) return;
-                voice.setPitch(1.35f);
-                voice.setSpeechRate(1.12f);
+                voice.setPitch(1.55f);
+                voice.setSpeechRate(1.15f);
                 voice.speak(word + "!", TextToSpeech.QUEUE_FLUSH, null, "praise");
             }, 420);
         }
@@ -758,7 +778,7 @@ public class MainActivity extends Activity {
             float beat = 1 + 0.025f * (float) Math.sin(now / 350.0);
             button(canvas, w / 2f, h * 0.50f, w * 0.68f * beat, h * 0.09f * beat, 0xFFFF8A1F, "CLASSIC");
             button(canvas, w / 2f, h * 0.63f, w * 0.68f, h * 0.09f, 0xFF2ED158, "LEVELS");
-            text(canvas, "Version 15", w / 2f, h * 0.978f, w * 0.032f, 0xFFFFFFFF);
+            text(canvas, "Version 16", w / 2f, h * 0.978f, w * 0.032f, 0xFFFFFFFF);
         }
 
         // Big bouncing letters in different colors with a dark outline
@@ -834,6 +854,16 @@ public class MainActivity extends Activity {
                     if (board[r][c] == 0) {
                         box(canvas, x + 2, y + 2, x + cell - 2, y + cell - 2, 0xFF0A1830);
                     } else {
+                        if (gameOver && overStart > 0) {
+                            // Time since this block let go; lower rows drop first
+                            float t = (now - (overStart - 900) - (N - 1 - r) * 70 - c * 20) / 1000f;
+                            if (t > 0) {
+                                float fx = x + (c - 3.5f) * cell * 0.5f * t, fy = y + cell * (22 * t * t - 5 * t);
+                                box(canvas, x + 2, y + 2, x + cell - 2, y + cell - 2, 0xFF0A1830);
+                                if (fy < getHeight()) tile(canvas, fx, fy, cell, board[r][c], 255);
+                                continue;
+                            }
+                        }
                         tile(canvas, x, y, cell, board[r][c], 255);
                         if (star[r][c]) text(canvas, "★", x + cell / 2, y + cell * 0.7f, cell * 0.55f, 0xFFFFFFFF);
                         if (bomb[r][c]) bombMark(canvas, x, y, cell);
@@ -870,27 +900,66 @@ public class MainActivity extends Activity {
                      cell * (0.55f + 0.05f * (float) Math.sin(now / 120.0)), 0xFFFFE066);
             // No space and no swaps left: play the sound, then pop up the panel
             if (gameOver && overStart == 0) {
-                overStart = now + 500;
-                postDelayed(() -> play(sounds.over), 500);
+                overStart = now + 1700;
+                postDelayed(() -> play(sounds.over), 150);
+                postDelayed(() -> play(sounds.again), 2950);
+                if (!levelMode && score > startBest) postDelayed(() -> praise(3, ""), 3700);
+            }
+            if (gameOver && now < overStart) {
+                float in = Math.min(1, (now - overStart + 1700) / 220f);
+                float mid = boardTop + cell * 4, x = w / 2f - w * (1 - in);
+                box(canvas, x - w / 2f, mid - cell, x + w / 2f, mid + cell, 0xEEC4163F);
+                text(canvas, "OH NO! NO SPACE!", x, mid + cell * 0.22f, w * 0.085f, 0xFFFFFFFF);
             }
             if (gameOver && now >= overStart) drawGameOver(canvas, w, h, now - overStart);
             if (levelWon && now - dropStart > 700) drawResult(canvas, w, h);
         }
 
         private void drawGameOver(Canvas canvas, float w, float h, long age) {
-            box(canvas, 0, 0, w, h, ((int) (217 * Math.min(1, age / 250f)) << 24) | 0x00060D1F);
+            box(canvas, 0, 0, w, h, ((int) (215 * Math.min(1, age / 250f)) << 24) | 0x00121046);
+            boolean newBest = !levelMode && score > startBest;
+
+            // Confetti keeps raining
+            for (int i = 0; i < 70; i++) {
+                float size = w * (0.012f + (i % 4) * 0.004f);
+                float fall = (age * (0.18f + (i % 7) * 0.035f) + i * 97) % (h + 100) - 50;
+                float x = (i * 0.618f % 1f) * w + (float) Math.sin(age / 300.0 + i) * w * 0.02f;
+                float flat = size * (0.25f + 0.75f * (float) Math.abs(Math.sin(age / 160.0 + i)));
+                box(canvas, x, fall, x + size, fall + flat, COLORS[i % COLORS.length]);
+            }
+
             // The panel jumps in, a little too big, then settles
             float t = Math.min(1, age / 450f) - 1;
             float pop = 1 + 2.7f * t * t * t + 1.7f * t * t;
-            box(canvas, w / 2f - w * 0.43f * pop, h * 0.37f - h * 0.11f * pop,
-                w / 2f + w * 0.43f * pop, h * 0.37f + h * 0.11f * pop, 0xFFFF3D6E);
-            box(canvas, w / 2f - w * 0.41f * pop, h * 0.37f - h * 0.10f * pop,
-                w / 2f + w * 0.41f * pop, h * 0.37f + h * 0.10f * pop, 0xFF14305A);
-            text(canvas, "GAME OVER", w / 2f, h * 0.36f, w * 0.12f * pop, 0xFFFFFFFF);
-            text(canvas, "Score " + score, w / 2f, h * 0.43f, w * 0.07f * pop, 0xFFFFE066);
+            float cx = w / 2f, cy = h * 0.34f;
+            box(canvas, cx - w * 0.44f * pop, cy - h * 0.16f * pop, cx + w * 0.44f * pop, cy + h * 0.16f * pop,
+                newBest ? 0xFFFFD21F : 0xFFFF3D6E);
+            box(canvas, cx - w * 0.42f * pop, cy - h * 0.15f * pop, cx + w * 0.42f * pop, cy + h * 0.15f * pop,
+                0xFF1C1A6B);
+
+            for (int i = 0; i < 6; i++) {
+                float size = w * 0.09f * pop;
+                float hop = (float) Math.abs(Math.sin(age / 260.0 + i * 0.6)) * size * 0.45f;
+                tile(canvas, cx - size * 3 + i * size, cy - h * 0.16f * pop - size * 0.6f - hop, size, COLORS[i], 255);
+            }
+
+            String title = newBest ? "NEW BEST!" : "GAME OVER";
+            text(canvas, title, cx, cy - h * 0.06f, w * 0.12f * pop, newBest ? 0xFFFFE066 : 0xFFFFFFFF);
+            // The score counts up from zero
+            long counted = (long) (score * Math.min(1f, Math.max(0, age - 300) / 1000f));
+            text(canvas, String.valueOf(counted), cx, cy + h * 0.045f, w * 0.17f * pop, 0xFFFFE066);
+
+            String cheer;
+            if (newBest) cheer = "Amazing! You beat your record!";
+            else if (levelMode) cheer = "Only " + starsLeft + " stars left. You can do it!";
+            else if (score * 2 >= startBest) cheer = "So close! " + (startBest - score) + " more for a record!";
+            else cheer = "Nice run! One more?";
+            text(canvas, cheer, cx, cy + h * 0.11f, w * 0.043f * pop, 0xFF7CFFCB);
+
             if (age > 1200) {
-                button(canvas, w / 2f, h * 0.60f, w * 0.65f, h * 0.08f, 0xFF2ED158, "PLAY AGAIN");
-                button(canvas, w / 2f, h * 0.71f, w * 0.65f, h * 0.08f, 0xFF9B5CFF, levelMode ? "LEVELS" : "MENU");
+                float beat = 1 + 0.045f * (float) Math.sin(age / 170.0);
+                button(canvas, cx, h * 0.60f, w * 0.65f * beat, h * 0.08f * beat, 0xFF2ED158, "PLAY AGAIN");
+                button(canvas, cx, h * 0.71f, w * 0.65f, h * 0.08f, 0xFF9B5CFF, levelMode ? "LEVELS" : "MENU");
             }
         }
 
@@ -1009,8 +1078,14 @@ public class MainActivity extends Activity {
                 float y = boardTop + cell * 4 - age * cell / 1500f;
                 int alpha = age < 800 ? 255 : (int) (255 * (1200 - age) / 400);
                 paint.setShadowLayer(14, 0, 6, 0xFF000000);
-                text(canvas, banner, w / 2f, y, cell * (banner.length() > 10 ? 1.05f : 1.3f) * pop,
-                     (alpha << 24) | (WORD_COLORS[praiseTier] & 0x00FFFFFF));
+                float size = cell * (banner.length() > 10 ? 1.05f : 1.4f) * pop;
+                paint.setTextSize(size);
+                float step = size * 0.66f, x = w / 2f - step * (banner.length() - 1) / 2f;
+                for (int i = 0; i < banner.length(); i++) {
+                    float hop = (float) Math.abs(Math.sin(age / 130.0 - i * 0.55)) * size * 0.22f;
+                    text(canvas, banner.substring(i, i + 1), x + i * step, y - hop, size,
+                         (alpha << 24) | (COLORS[(i + praiseTier) % COLORS.length] & 0x00FFFFFF));
+                }
                 if (!subBanner.isEmpty())
                     text(canvas, subBanner, w / 2f, y + cell * 0.85f, cell * 0.55f, (alpha << 24) | 0x00FFFFFF);
                 paint.clearShadowLayer();
