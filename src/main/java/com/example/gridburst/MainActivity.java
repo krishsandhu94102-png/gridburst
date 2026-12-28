@@ -57,6 +57,7 @@ public class MainActivity extends Activity {
     static class Sounds {
         private static final int RATE = 44100;
         final AudioTrack drop = make(knock());
+        final AudioTrack over = make(gameOver());
         final AudioTrack blast = make(explosion(0.55, 1));
         // 0 Good, 1 Great, 2 Perfect, 3 Excellent, 4 Unbelievable, 5 Unexpected
         final AudioTrack[] praise = {
@@ -152,18 +153,30 @@ public class MainActivity extends Activity {
             return pcm(mix);
         }
 
-        // A clean marimba-like chord over a soft low thump. No noise, so nothing hisses or clicks.
+        // Happy bubble pops running upwards, a soft thump and a bright bell chord
         private static short[] explosion(double seconds, int seed) {
-            double[] mix = new double[(int) (RATE * (seconds + 0.25))];
+            double[] mix = new double[(int) (RATE * (seconds + 0.3))];
             double phase = 0;
             for (int i = 0; i < mix.length; i++) {
                 double t = i / (double) RATE;
-                phase += 2 * Math.PI * (80 + 80 * Math.exp(-18 * t)) / RATE;
-                mix[i] = 0.35 * Math.min(1, t * 200) * Math.sin(phase) * Math.exp(-14 * t);
+                phase += 2 * Math.PI * (90 + 90 * Math.exp(-20 * t)) / RATE;
+                mix[i] = 0.3 * Math.min(1, t * 200) * Math.sin(phase) * Math.exp(-16 * t);
             }
-            double base = 523.25 * Math.pow(2, (seed % 3) / 12.0);
-            double[] steps = {1, 1.25, 1.5, 2};
-            for (int n = 0; n < steps.length; n++) bell(mix, n * 0.055, base * steps[n], 0.22);
+            double key = Math.pow(2, (seed % 3) / 12.0);
+            double[] pops = {392, 494, 587, 784, 988};
+            for (int n = 0; n < pops.length; n++)
+                note(mix, n * 0.04, 0.09, pops[n] * key, pops[n] * key * 1.5, 0.24);
+            double[] chord = {1047, 1319, 1568};
+            for (int n = 0; n < chord.length; n++) bell(mix, 0.19 + n * 0.02, chord[n] * key, 0.15);
+            return pcm(mix);
+        }
+
+        // "Too too too too tooo", stepping down
+        private static short[] gameOver() {
+            double[] mix = new double[(int) (RATE * 1.7)];
+            double[] notes = {587, 523, 466, 415, 349};
+            for (int n = 0; n < notes.length; n++)
+                note(mix, n * 0.22, n == 4 ? 0.7 : 0.18, notes[n], notes[n], 0.4);
             return pcm(mix);
         }
 
@@ -274,6 +287,7 @@ public class MainActivity extends Activity {
         private int dragging = -1, finger;
         private int[] spot;
         private int returning = -1;
+        private long overStart;
         private float returnX, returnY;
         private long returnStart;
         private final ArrayList<Integer> beams = new ArrayList<>();   // rows 0-7, columns 8-15
@@ -334,6 +348,7 @@ public class MainActivity extends Activity {
             levelWon = false;
             dragging = -1;
             returning = -1;
+            overStart = 0;
             dropped = null;
             beams.clear();
             banner = "";
@@ -680,9 +695,9 @@ public class MainActivity extends Activity {
         private void say(String word) {
             postDelayed(() -> {
                 if (!voiceReady || voice == null) return;
-                voice.setPitch(1.0f);
-                voice.setSpeechRate(0.95f);
-                voice.speak(word, TextToSpeech.QUEUE_FLUSH, null, "praise");
+                voice.setPitch(1.35f);
+                voice.setSpeechRate(1.12f);
+                voice.speak(word + "!", TextToSpeech.QUEUE_FLUSH, null, "praise");
             }, 420);
         }
 
@@ -743,7 +758,7 @@ public class MainActivity extends Activity {
             float beat = 1 + 0.025f * (float) Math.sin(now / 350.0);
             button(canvas, w / 2f, h * 0.50f, w * 0.68f * beat, h * 0.09f * beat, 0xFFFF8A1F, "CLASSIC");
             button(canvas, w / 2f, h * 0.63f, w * 0.68f, h * 0.09f, 0xFF2ED158, "LEVELS");
-            text(canvas, "Version 14", w / 2f, h * 0.978f, w * 0.032f, 0xFFFFFFFF);
+            text(canvas, "Version 15", w / 2f, h * 0.978f, w * 0.032f, 0xFFFFFFFF);
         }
 
         // Big bouncing letters in different colors with a dark outline
@@ -851,8 +866,32 @@ public class MainActivity extends Activity {
             canvas.restore();
 
             if (!gameOver && !levelWon && !anyMoveLeft())
-                text(canvas, "No space! Tap SWAP", w / 2f, swapY - cell * 0.75f, cell * 0.42f, 0xFFFFE066);
-            if (gameOver || (levelWon && now - dropStart > 700)) drawResult(canvas, w, h);
+                text(canvas, "NO SPACE!  Tap SWAP", w / 2f, swapY - cell * 0.75f,
+                     cell * (0.55f + 0.05f * (float) Math.sin(now / 120.0)), 0xFFFFE066);
+            // No space and no swaps left: play the sound, then pop up the panel
+            if (gameOver && overStart == 0) {
+                overStart = now + 500;
+                postDelayed(() -> play(sounds.over), 500);
+            }
+            if (gameOver && now >= overStart) drawGameOver(canvas, w, h, now - overStart);
+            if (levelWon && now - dropStart > 700) drawResult(canvas, w, h);
+        }
+
+        private void drawGameOver(Canvas canvas, float w, float h, long age) {
+            box(canvas, 0, 0, w, h, ((int) (217 * Math.min(1, age / 250f)) << 24) | 0x00060D1F);
+            // The panel jumps in, a little too big, then settles
+            float t = Math.min(1, age / 450f) - 1;
+            float pop = 1 + 2.7f * t * t * t + 1.7f * t * t;
+            box(canvas, w / 2f - w * 0.43f * pop, h * 0.37f - h * 0.11f * pop,
+                w / 2f + w * 0.43f * pop, h * 0.37f + h * 0.11f * pop, 0xFFFF3D6E);
+            box(canvas, w / 2f - w * 0.41f * pop, h * 0.37f - h * 0.10f * pop,
+                w / 2f + w * 0.41f * pop, h * 0.37f + h * 0.10f * pop, 0xFF14305A);
+            text(canvas, "GAME OVER", w / 2f, h * 0.36f, w * 0.12f * pop, 0xFFFFFFFF);
+            text(canvas, "Score " + score, w / 2f, h * 0.43f, w * 0.07f * pop, 0xFFFFE066);
+            if (age > 1200) {
+                button(canvas, w / 2f, h * 0.60f, w * 0.65f, h * 0.08f, 0xFF2ED158, "PLAY AGAIN");
+                button(canvas, w / 2f, h * 0.71f, w * 0.65f, h * 0.08f, 0xFF9B5CFF, levelMode ? "LEVELS" : "MENU");
+            }
         }
 
         private void drawResult(Canvas canvas, float w, float h) {
@@ -1131,6 +1170,7 @@ public class MainActivity extends Activity {
                 }
             } else if (gameOver || levelWon) {
                 if (levelWon && SystemClock.uptimeMillis() - dropStart <= 700) return;
+                if (gameOver && (overStart == 0 || SystemClock.uptimeMillis() - overStart <= 1200)) return;
                 if (hit(w / 2f, h * 0.60f, w * 0.65f, h * 0.08f)) {
                     if (!levelMode) startClassic();
                     else if (!levelWon) startLevel(level);
