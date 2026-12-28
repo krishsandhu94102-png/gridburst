@@ -3,6 +3,7 @@ package com.example.gridburst;
 import android.app.Activity;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.content.res.AssetFileDescriptor;
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
@@ -13,6 +14,7 @@ import android.media.AudioAttributes;
 import android.media.AudioFormat;
 import android.media.AudioManager;
 import android.media.AudioTrack;
+import android.media.MediaPlayer;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.speech.tts.TextToSpeech;
@@ -70,14 +72,15 @@ public class MainActivity extends Activity {
         int color;
     }
 
-    // Effects and voice are free CC0 recordings (see SOUNDS.md); the music is made in code
+    // Effects and voice are free CC0 recordings (see SOUNDS.md)
     static class Sounds {
         private static final int RATE = 44100;
-        final AudioTrack drop, blast, over, again, best, win;
+        final AudioTrack pick, drop, blast, over, again, best, win;
         // 0 Good, 1 Great, 2 Perfect, 3 Excellent, 4 Unbelievable, 5 Unexpected
         final AudioTrack[] praise;
 
         Sounds(Context context) {
+            pick = load(context, "pick");
             drop = load(context, "place");
             blast = load(context, "blast");
             over = load(context, "over");
@@ -101,49 +104,6 @@ public class MainActivity extends Activity {
                 return make(data);
             } catch (IOException e) {
                 return null;   // play silently if the file cannot be read
-            }
-        }
-
-        private static short[] pcm(double[] mix) {
-            double peak = 0.001;
-            for (double v : mix) peak = Math.max(peak, Math.abs(v));
-            short[] out = new short[mix.length];
-            for (int i = 0; i < mix.length; i++) {
-                double fade = Math.min(1, Math.min(i / 80.0, (mix.length - i) / 900.0));
-                out[i] = (short) (mix[i] / peak * fade * 24000);
-            }
-            return out;
-        }
-
-        // A calm 8-bar loop: soft bass, plucked chords and a little melody
-        static short[] music() {
-            double beat = 0.6;
-            double[] mix = new double[(int) (RATE * beat * 32)];
-            double[][] chords = {
-                {261.6, 329.6, 392.0}, {220.0, 261.6, 329.6}, {174.6, 220.0, 261.6}, {196.0, 246.9, 293.7},
-                {261.6, 329.6, 392.0}, {164.8, 196.0, 246.9}, {174.6, 220.0, 261.6}, {196.0, 246.9, 293.7}
-            };
-            double[] tune = {
-                659, 0, 784, 659,   523, 587, 659, 0,   698, 0, 880, 698,   587, 0, 494, 587,
-                784, 0, 659, 523,   494, 587, 659, 0,   523, 698, 880, 784, 587, 0, 0, 0
-            };
-            for (int bar = 0; bar < 8; bar++) {
-                pluck(mix, bar * 4 * beat, chords[bar][0] / 2, 0.30, 1.6);
-                pluck(mix, (bar * 4 + 2) * beat, chords[bar][0] / 2, 0.22, 1.6);
-                for (int step = 0; step < 8; step++)
-                    pluck(mix, (bar * 4 + step * 0.5) * beat, chords[bar][step % 3], 0.09, 4);
-            }
-            for (int i = 0; i < tune.length; i++)
-                if (tune[i] > 0) pluck(mix, i * beat, tune[i], 0.13, 3.5);
-            return pcm(mix);
-        }
-
-        private static void pluck(double[] mix, double at, double pitch, double loud, double fade) {
-            int start = (int) (RATE * at), count = (int) (RATE * 1.0);
-            for (int i = 0; i < count && start + i < mix.length; i++) {
-                double t = i / (double) RATE;
-                double ring = Math.min(1, t * 120) * Math.exp(-fade * t) * Math.min(1, (count - i) / 2000.0);
-                mix[start + i] += loud * ring * Math.sin(2 * Math.PI * pitch * t);
             }
         }
 
@@ -215,7 +175,8 @@ public class MainActivity extends Activity {
         private final ArrayList<Spark> sparks = new ArrayList<>();
         private final ArrayList<int[]> flashes = new ArrayList<>();   // cleared cells
         private final Sounds sounds;
-        private AudioTrack music;
+        private MediaPlayer music;
+        private boolean quiet;   // the tune stops for the win and game over jingles
         private boolean musicOn, soundOn, buzzOn, settingsOpen, active = true;
         private TextToSpeech voice;
         private boolean voiceReady;
@@ -254,17 +215,8 @@ public class MainActivity extends Activity {
             musicOn = prefs.getInt("music", 1) == 1;
             soundOn = prefs.getInt("sound", 1) == 1;
             buzzOn = prefs.getInt("buzz", 1) == 1;
-            // The tune takes a moment to build, so it is made in the background
-            new Thread(() -> {
-                short[] data = Sounds.music();
-                post(() -> {
-                    music = Sounds.make(data);
-                    if (music == null) return;
-                    music.setLoopPoints(0, data.length, -1);
-                    music.setVolume(0.35f);
-                    updateMusic();
-                });
-            }).start();
+            music = loadMusic(context);
+            updateMusic();
             voice = new TextToSpeech(context, status -> {
                 if (status == TextToSpeech.SUCCESS && voice != null) {
                     voice.setLanguage(Locale.US);
@@ -274,6 +226,22 @@ public class MainActivity extends Activity {
             });
         }
 
+        private static MediaPlayer loadMusic(Context context) {
+            MediaPlayer player = new MediaPlayer();
+            try (AssetFileDescriptor file = context.getAssets().openFd("sound/music.ogg")) {
+                player.setAudioAttributes(new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_GAME).build());
+                player.setDataSource(file.getFileDescriptor(), file.getStartOffset(), file.getLength());
+                player.setLooping(true);
+                player.setVolume(0.3f, 0.3f);
+                player.prepare();
+                return player;
+            } catch (IOException | RuntimeException e) {
+                player.release();
+                return null;   // play without music if it cannot be read
+            }
+        }
+
         void setActive(boolean nowActive) {
             active = nowActive;
             updateMusic();
@@ -281,8 +249,8 @@ public class MainActivity extends Activity {
 
         private void updateMusic() {
             if (music == null) return;
-            if (musicOn && active) music.play();
-            else music.pause();
+            if (musicOn && active && !quiet) music.start();
+            else if (music.isPlaying()) music.pause();
         }
 
         private void buzz(int kind) {
@@ -707,6 +675,11 @@ public class MainActivity extends Activity {
             long now = SystemClock.uptimeMillis();
             float dt = Math.min(0.05f, (now - lastFrame) / 1000f);
             lastFrame = now;
+            boolean ended = screen == PLAY && (gameOver || levelWon);
+            if (ended != quiet) {
+                quiet = ended;
+                updateMusic();
+            }
             drawBackground(canvas, w, h, now);
 
             if (screen == MENU) drawMenu(canvas, w, h, now);
@@ -1299,6 +1272,7 @@ public class MainActivity extends Activity {
                     dragging = i;
                     returning = -1;
                     spot = null;
+                    play(sounds.pick);
                 }
             }
         }
