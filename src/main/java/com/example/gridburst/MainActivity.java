@@ -20,6 +20,11 @@ import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
 
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.Locale;
@@ -65,159 +70,37 @@ public class MainActivity extends Activity {
         int color;
     }
 
-    // Sounds are generated in code, so the game needs no audio files
+    // Effects and voice are free CC0 recordings (see SOUNDS.md); the music is made in code
     static class Sounds {
         private static final int RATE = 44100;
-        final AudioTrack drop = make(knock());
-        final AudioTrack over = make(gameOver());
-        final AudioTrack again = make(again());
-        final AudioTrack blast = make(explosion(0.55, 1));
+        final AudioTrack drop, blast, over, again, best, win;
         // 0 Good, 1 Great, 2 Perfect, 3 Excellent, 4 Unbelievable, 5 Unexpected
-        final AudioTrack[] praise = {
-            make(good()), make(great()), make(perfect()),
-            make(excellent()), make(unbelievable()), make(unexpected())
-        };
+        final AudioTrack[] praise;
 
-        // Adds a note that can slide from one pitch to another
-        private static void note(double[] mix, double at, double length, double from, double to, double loud) {
-            int start = (int) (RATE * at), count = (int) (RATE * length);
-            double phase = 0;
-            for (int i = 0; i < count && start + i < mix.length; i++) {
-                double t = i / (double) count;
-                phase += 2 * Math.PI * (from + (to - from) * t) / RATE;
-                double fade = Math.min(1, i / 120.0) * Math.exp(-3.5 * t);
-                mix[start + i] += loud * fade * (Math.sin(phase) + 0.12 * Math.sin(2 * phase));
-            }
+        Sounds(Context context) {
+            drop = load(context, "place");
+            blast = load(context, "blast");
+            over = load(context, "over");
+            again = load(context, "again");
+            best = load(context, "best");
+            win = load(context, "win");
+            praise = new AudioTrack[]{
+                load(context, "good"), load(context, "great"), load(context, "perfect"),
+                load(context, "excellent"), load(context, "unbelievable"), load(context, "unexpected")
+            };
         }
 
-        private static double[] under(short[] boom, double seconds, double loud) {
-            double[] mix = new double[(int) (RATE * seconds)];
-            for (int i = 0; i < mix.length && i < boom.length; i++) mix[i] = loud * boom[i] / 30000.0;
-            return mix;
-        }
-
-        // Two soft bubbles
-        private static short[] good() {
-            double[] mix = under(explosion(0.45, 8), 0.6, 0.65);
-            note(mix, 0.05, 0.15, 500, 900, 0.4);
-            note(mix, 0.17, 0.3, 750, 1300, 0.4);
-            return pcm(mix);
-        }
-
-        // A blast with a rising pair of bells
-        private static short[] great() {
-            double[] mix = under(explosion(0.5, 1), 0.7, 0.7);
-            note(mix, 0.08, 0.3, 784, 784, 0.3);
-            note(mix, 0.2, 0.45, 1047, 1047, 0.3);
-            return pcm(mix);
-        }
-
-        // Glassy sparkle
-        private static short[] perfect() {
-            double[] mix = under(explosion(0.55, 3), 1.0, 0.65);
-            double[] notes = {523, 784, 1047, 1319, 1568};
-            for (int i = 0; i < notes.length; i++)
-                note(mix, 0.08 + i * 0.07, 0.4, notes[i], notes[i], 0.24);
-            return pcm(mix);
-        }
-
-        // A short fanfare
-        private static short[] excellent() {
-            double[] mix = under(explosion(0.8, 4), 1.3, 0.7);
-            note(mix, 0.05, 0.18, 523, 523, 0.3);
-            note(mix, 0.2, 0.18, 659, 659, 0.3);
-            note(mix, 0.35, 0.18, 784, 784, 0.3);
-            for (double f : new double[]{1047, 1319, 1568}) note(mix, 0.52, 0.75, f, f, 0.18);
-            return pcm(mix);
-        }
-
-        // Double boom, rising sweep and a big chord
-        private static short[] unbelievable() {
-            double[] mix = under(explosion(1.0, 5), 1.9, 0.75);
-            short[] second = explosion(1.0, 6);
-            int at = (int) (RATE * 0.45);
-            for (int i = 0; i < second.length && at + i < mix.length; i++) mix[at + i] += 0.6 * second[i] / 30000.0;
-            note(mix, 0, 0.6, 262, 1047, 0.2);
-            for (double f : new double[]{262, 523, 784, 1047, 1319}) note(mix, 0.6, 1.25, f, f, 0.13);
-            return pcm(mix);
-        }
-
-        // A surprise whistle that drops, then booms
-        private static short[] unexpected() {
-            double[] mix = new double[(int) (RATE * 1.4)];
-            note(mix, 0, 0.3, 392, 784, 0.3);
-            short[] boom = explosion(0.95, 2);
-            int at = (int) (RATE * 0.3);
-            for (int i = 0; i < boom.length && at + i < mix.length; i++) mix[at + i] += boom[i] / 30000.0;
-            note(mix, 0.65, 0.5, 600, 1500, 0.25);
-            return pcm(mix);
-        }
-
-        // A soft musical "pop", like a wooden xylophone
-        private static short[] knock() {
-            double[] mix = new double[RATE / 4];
-            for (int i = 0; i < mix.length; i++) {
-                double t = i / (double) RATE;
-                double start = Math.min(1, t * 400);
-                mix[i] = start * (0.42 * Math.sin(2 * Math.PI * 659 * t) * Math.exp(-18 * t)
-                        + 0.16 * Math.sin(2 * Math.PI * 988 * t) * Math.exp(-24 * t)
-                        + 0.07 * Math.sin(2 * Math.PI * 2637 * t) * Math.exp(-70 * t));
-            }
-            return pcm(mix);
-        }
-
-        // Happy bubble pops running upwards, a soft thump and a bright bell chord
-        private static short[] explosion(double seconds, int seed) {
-            double[] mix = new double[(int) (RATE * (seconds + 0.3))];
-            double phase = 0;
-            for (int i = 0; i < mix.length; i++) {
-                double t = i / (double) RATE;
-                phase += 2 * Math.PI * (90 + 90 * Math.exp(-20 * t)) / RATE;
-                mix[i] = 0.3 * Math.min(1, t * 200) * Math.sin(phase) * Math.exp(-16 * t);
-            }
-            double key = Math.pow(2, (seed % 3) / 12.0);
-            double[] pops = {392, 494, 587, 784, 988};
-            for (int n = 0; n < pops.length; n++)
-                note(mix, n * 0.04, 0.09, pops[n] * key, pops[n] * key * 1.5, 0.24);
-            double[] chord = {1047, 1319, 1568};
-            for (int n = 0; n < chord.length; n++) bell(mix, 0.19 + n * 0.02, chord[n] * key, 0.15);
-            return pcm(mix);
-        }
-
-        // "Oh no!": a heavy thud, then "too too toooo" sliding and wobbling down
-        private static short[] gameOver() {
-            double[] mix = new double[(int) (RATE * 2.1)];
-            note(mix, 0, 0.35, 160, 55, 0.7);
-            note(mix, 0.3, 0.24, 466, 440, 0.45);
-            note(mix, 0.58, 0.24, 415, 392, 0.45);
-            double phase = 0;
-            int from = (int) (RATE * 0.88);
-            for (int i = 0; from + i < mix.length; i++) {
-                double t = i / (double) RATE;
-                double pitch = 370 - 150 * t / 1.2 + 14 * Math.sin(2 * Math.PI * 7 * t);
-                phase += 2 * Math.PI * pitch / RATE;
-                double fade = Math.min(1, t * 80) * Math.max(0, 1 - t / 1.2);
-                mix[from + i] += 0.5 * fade * (Math.sin(phase) + 0.3 * Math.sin(2 * phase));
-            }
-            return pcm(mix);
-        }
-
-        // A bright "come on, try again" when the buttons appear
-        private static short[] again() {
-            double[] mix = new double[(int) (RATE * 0.8)];
-            bell(mix, 0, 523, 0.25);
-            bell(mix, 0.1, 659, 0.25);
-            bell(mix, 0.2, 1047, 0.3);
-            return pcm(mix);
-        }
-
-        private static void bell(double[] mix, double at, double pitch, double loud) {
-            int start = (int) (RATE * at);
-            for (int i = 0; start + i < mix.length; i++) {
-                double t = i / (double) RATE;
-                double ring = Math.min(1, t * 250) * Math.exp(-7 * t);
-                mix[start + i] += loud * ring * (Math.sin(2 * Math.PI * pitch * t)
-                        + 0.18 * Math.sin(4 * Math.PI * pitch * t) * Math.exp(-10 * t));
+        // The files are raw 16-bit mono sound at 44100 Hz
+        private static AudioTrack load(Context context, String name) {
+            try (InputStream in = context.getAssets().open("sound/" + name + ".pcm")) {
+                ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+                byte[] part = new byte[8192];
+                for (int n; (n = in.read(part)) > 0; ) bytes.write(part, 0, n);
+                short[] data = new short[bytes.size() / 2];
+                ByteBuffer.wrap(bytes.toByteArray()).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(data);
+                return make(data);
+            } catch (IOException e) {
+                return null;   // play silently if the file cannot be read
             }
         }
 
@@ -331,7 +214,7 @@ public class MainActivity extends Activity {
         private final SharedPreferences prefs;
         private final ArrayList<Spark> sparks = new ArrayList<>();
         private final ArrayList<int[]> flashes = new ArrayList<>();   // cleared cells
-        private final Sounds sounds = new Sounds();
+        private final Sounds sounds;
         private AudioTrack music;
         private boolean musicOn, soundOn, buzzOn, settingsOpen, active = true;
         private TextToSpeech voice;
@@ -366,6 +249,7 @@ public class MainActivity extends Activity {
 
         GameView(Context context) {
             super(context);
+            sounds = new Sounds(context);
             prefs = context.getSharedPreferences("gridburst", Context.MODE_PRIVATE);
             musicOn = prefs.getInt("music", 1) == 1;
             soundOn = prefs.getInt("sound", 1) == 1;
@@ -703,6 +587,7 @@ public class MainActivity extends Activity {
             if (earned > prefs.getInt("stars" + level, 0)) edit.putInt("stars" + level, earned);
             if (level < LEVELS && level + 1 > unlocked()) edit.putInt("unlocked", level + 1);
             edit.apply();
+            postDelayed(() -> play(sounds.win), 1500);
         }
 
         // Clears full lines. A cleared bomb also takes its neighbours, in a chain.
@@ -1030,7 +915,11 @@ public class MainActivity extends Activity {
                 overStart = now + 1700;
                 postDelayed(() -> play(sounds.over), 150);
                 postDelayed(() -> play(sounds.again), 2950);
-                if (!levelMode && score > startBest) postDelayed(() -> praise(3, ""), 3700);
+                if (!levelMode && score > startBest) postDelayed(() -> {
+                    show(WORDS[3] + "!", "");
+                    praiseTier = 3;
+                    play(sounds.best);
+                }, 3700);
             }
             if (gameOver && now < overStart) {
                 float in = Math.min(1, (now - overStart + 1700) / 220f);
