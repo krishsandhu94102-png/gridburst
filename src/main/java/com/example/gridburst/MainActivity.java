@@ -17,7 +17,6 @@ import android.media.AudioTrack;
 import android.media.MediaPlayer;
 import android.os.Bundle;
 import android.os.SystemClock;
-import android.speech.tts.TextToSpeech;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
@@ -29,7 +28,6 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.Iterator;
-import java.util.Locale;
 import java.util.Random;
 
 public class MainActivity extends Activity {
@@ -72,7 +70,7 @@ public class MainActivity extends Activity {
         int color;
     }
 
-    // Effects and voice are free CC0 recordings (see SOUNDS.md)
+    // Where every sound comes from is listed in SOUNDS.md
     static class Sounds {
         private static final int RATE = 44100;
         final AudioTrack pick, drop, blast, blast2, over, again, best, win;
@@ -179,8 +177,6 @@ public class MainActivity extends Activity {
         private MediaPlayer music;
         private boolean quiet;   // the tune stops for the win and game over jingles
         private boolean musicOn, soundOn, buzzOn, settingsOpen, active = true;
-        private TextToSpeech voice;
-        private boolean voiceReady;
 
         private final int[][] board = new int[N][N];      // 0 = empty, else color
         private final boolean[][] bomb = new boolean[N][N];
@@ -221,13 +217,6 @@ public class MainActivity extends Activity {
             buzzOn = prefs.getInt("buzz", 1) == 1;
             music = loadMusic(context);
             updateMusic();
-            voice = new TextToSpeech(context, status -> {
-                if (status == TextToSpeech.SUCCESS && voice != null) {
-                    voice.setLanguage(Locale.US);
-                    voice.setPitch(1.15f);
-                    voiceReady = true;
-                }
-            });
         }
 
         private static MediaPlayer loadMusic(Context context) {
@@ -264,8 +253,6 @@ public class MainActivity extends Activity {
         void release() {
             if (music != null) music.release();
             music = null;
-            if (voice != null) voice.shutdown();
-            voice = null;
         }
 
         boolean back() {
@@ -663,18 +650,6 @@ public class MainActivity extends Activity {
             show(WORDS[tier] + "!", detail);
             praiseTier = tier;
             play(sounds.praise[tier]);
-            say(WORDS[tier]);
-        }
-
-        // The voice comes in just after the music hits
-        private void say(String word) {
-            if (!soundOn) return;
-            postDelayed(() -> {
-                if (!voiceReady || voice == null) return;
-                voice.setPitch(1.3f);
-                voice.setSpeechRate(1.05f);
-                voice.speak(word + "!", TextToSpeech.QUEUE_FLUSH, null, "praise");
-            }, 420);
         }
 
         // ---------- Drawing ----------
@@ -1075,11 +1050,11 @@ public class MainActivity extends Activity {
                     it.remove();
                     continue;
                 }
-                float radius = s.size * s.life * 0.6f;
-                paint.setColor((s.color & 0x00FFFFFF) | ((int) (s.life * 255) << 24));
-                canvas.drawCircle(s.x, s.y, radius, paint);
-                paint.setColor(0x00FFFFFF | ((int) (s.life * 230) << 24));
-                canvas.drawCircle(s.x, s.y, radius * 0.45f, paint);
+                float long_ = s.size * s.life * 1.1f, turn = s.life * 9 + s.vx * 0.01f;
+                float dx = (float) Math.cos(turn) * long_, dy = (float) Math.sin(turn) * long_;
+                int fade = (int) (s.life * 255);
+                face(canvas, s.color, fade, s.x + dx, s.y + dy, s.x - dy * 0.4f, s.y + dx * 0.4f, s.x - dx, s.y - dy);
+                face(canvas, tone(s.color, 0.7f), fade, s.x + dx, s.y + dy, s.x + dy * 0.4f, s.y - dx * 0.4f, s.x - dx, s.y - dy);
             }
 
             long age = now - bannerStart;
@@ -1145,14 +1120,42 @@ public class MainActivity extends Activity {
         }
 
         // A square block bevelled on all four sides
+        // A cut crystal: eight slanted faces around a flat top, lit from the upper left,
+        // with a glint across it
         private void tile(Canvas canvas, float x, float y, float size, int color, int alpha) {
-            float gap = size * 0.02f, edge = size * 0.16f;
+            float gap = size * 0.025f, cut = size * 0.16f, in = size * 0.2f;
             float l = x + gap, t = y + gap, r = x + size - gap, b = y + size - gap;
-            face(canvas, shade(color, 1.45f), alpha, l, t, r, t, r - edge, t + edge, l + edge, t + edge);
-            face(canvas, shade(color, 1.15f), alpha, l, t, l + edge, t + edge, l + edge, b - edge, l, b);
-            face(canvas, shade(color, 0.78f), alpha, r, t, r, b, r - edge, b - edge, r - edge, t + edge);
-            face(canvas, shade(color, 0.58f), alpha, l, b, l + edge, b - edge, r - edge, b - edge, r, b);
-            box(canvas, l + edge, t + edge, r - edge, b - edge, (color & 0x00FFFFFF) | (alpha << 24));
+            float[] o = {l + cut, t, r - cut, t, r, t + cut, r, b - cut, r - cut, b, l + cut, b, l, b - cut, l, t + cut};
+            float L = l + in, T = t + in, R = r - in, B = b - in, k = cut * 0.55f;
+            float[] m = {L + k, T, R - k, T, R, T + k, R, B - k, R - k, B, L + k, B, L, B - k, L, T + k};
+            // top, top right, right, bottom right, bottom, bottom left, left, top left
+            float[] light = {0.62f, 0.22f, -0.18f, -0.42f, -0.34f, -0.12f, 0.2f, 0.78f};
+            for (int i = 0; i < 8; i++) {
+                int a = i * 2, c = (i * 2 + 2) % 16;
+                face(canvas, tone(color, light[i]), alpha, o[a], o[a + 1], o[c], o[c + 1],
+                     m[c], m[c + 1], m[a], m[a + 1]);
+            }
+            face(canvas, tone(color, 0.06f), alpha, m);
+            // the two halves of the top catch the light differently
+            face(canvas, tone(color, 0.34f), alpha, m[0], m[1], m[2], m[3], m[4], m[5], m[12], m[13], m[14], m[15]);
+            face(canvas, 0xFFFFFF, alpha * 170 / 255, L + size * 0.04f, T + size * 0.2f,
+                 L + size * 0.2f, T + size * 0.04f, L + size * 0.27f, T + size * 0.04f, L + size * 0.04f, T + size * 0.27f);
+            star(canvas, R - size * 0.02f, T + size * 0.02f, size * 0.11f, alpha * 210 / 255);
+        }
+
+        // Mixes the colour with white (amount above 0) or with black (below 0)
+        private int tone(int color, float amount) {
+            int to = amount > 0 ? 255 : 0;
+            float part = Math.abs(amount);
+            int red = (color >> 16) & 255, green = (color >> 8) & 255, blue = color & 255;
+            return ((int) (red + (to - red) * part) << 16) | ((int) (green + (to - green) * part) << 8)
+                    | (int) (blue + (to - blue) * part);
+        }
+
+        private void star(Canvas canvas, float cx, float cy, float reach, int alpha) {
+            float thin = reach * 0.2f;
+            face(canvas, 0xFFFFFF, alpha, cx, cy - reach, cx + thin, cy - thin, cx + reach, cy, cx + thin, cy + thin,
+                 cx, cy + reach, cx - thin, cy + thin, cx - reach, cy, cx - thin, cy - thin);
         }
 
         private void face(Canvas canvas, int color, int alpha, float... points) {
