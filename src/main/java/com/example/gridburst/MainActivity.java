@@ -8,6 +8,7 @@ import android.graphics.Canvas;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.media.AudioAttributes;
@@ -66,6 +67,7 @@ public class MainActivity extends Activity {
     }
 
     static class Spark {
+        float angle, spin;
         float x, y, vx, vy, life = 1f, size;
         int color;
     }
@@ -179,15 +181,13 @@ public class MainActivity extends Activity {
         private boolean musicOn, soundOn, buzzOn, settingsOpen, active = true;
 
         private final int[][] board = new int[N][N];      // 0 = empty, else color
-        private final boolean[][] bomb = new boolean[N][N];
         private final boolean[][] star = new boolean[N][N];  // blocks a level asks you to clear
         private final int[][][] pieces = new int[3][][];
         private final int[] pieceColors = new int[3];
-        private final int[] pieceBomb = new int[3];       // which cell holds a bomb, or -1
 
         private int screen = MENU;
         private boolean levelMode, gameOver, levelWon;
-        private int level = 1, combo, swaps, moves, starsLeft, starsTotal, earned, blown;
+        private int level = 1, combo, swaps, moves, starsLeft, starsTotal, earned;
         private long score, best;
         private float shownScore;
         private int dragging = -1, finger;
@@ -281,7 +281,6 @@ public class MainActivity extends Activity {
             for (int r = 0; r < N; r++)
                 for (int c = 0; c < N; c++) {
                     board[r][c] = 0;
-                    bomb[r][c] = false;
                     star[r][c] = false;
                 }
             score = 0;
@@ -337,7 +336,6 @@ public class MainActivity extends Activity {
                     if (starsTotal >= wanted || inRow[r] >= 5 || inCol[c] >= 5) continue;
                     board[r][c] = color;
                     star[r][c] = true;
-                    bomb[r][c] = level >= 4 && layout.nextInt(12) == 0;
                     inRow[r]++;
                     inCol[c]++;
                     starsTotal++;
@@ -360,8 +358,6 @@ public class MainActivity extends Activity {
 
             int pool = SHAPES.length;
             if (levelMode) pool = Math.min(SHAPES.length, 14 + level / 4);
-            for (int i = 0; i < 3; i++)
-                if (change[i]) pieceBomb[i] = random.nextInt(7) == 0 ? 0 : -1;
 
             // Most of the time, pick pieces that reward careful placing
             if (random.nextInt(100) < (levelMode ? 78 - level / 3 : 62)) {
@@ -496,11 +492,11 @@ public class MainActivity extends Activity {
 
         private void place(int row, int col) {
             int[][] p = pieces[dragging];
+            boolean snug = snug(p, row, col);
             dropped = new int[p.length][];
             for (int i = 0; i < p.length; i++) {
                 int r = row + p[i][0], c = col + p[i][1];
                 board[r][c] = pieceColors[dragging];
-                bomb[r][c] = pieceBomb[dragging] == i;
                 dropped[i] = new int[]{r, c};
             }
             dropStart = SystemClock.uptimeMillis();
@@ -514,27 +510,25 @@ public class MainActivity extends Activity {
             int lines = clearLines();
             if (lines > 0) {
                 combo++;
-                long bonus = 100L * lines * lines * combo + 150L * blown * combo;
+                long bonus = 100L * lines * lines * combo;
                 boolean allClear = isEmpty();
                 if (allClear) bonus += 3000L * combo;
                 score += bonus;
 
-                // By lines cleared together: 2 Good, 3 Great, 4 Perfect, 5 or more Excellent.
-                // By turns in a row: 3 Excellent, 4 Unbelievable, 5 or more Unexpected.
-                int tier = Math.min(3, lines - 2);
-                if (allClear) tier = Math.max(tier, 3);
-                if (combo >= 3) tier = Math.max(tier, Math.min(5, combo));
+                // Emptying the whole board is the rarest feat; then many lines at once,
+                // then a piece that sits exactly where it belongs
+                int tier = allClear ? 4 : lines >= 5 ? 5 : lines == 4 ? 3 : lines == 3 ? 1
+                        : snug ? 2 : lines == 2 ? 0 : -1;
                 String detail = "+" + bonus + (combo > 1 ? "   Combo x" + combo : "");
+                if (tier < 0 || tier == 2) play(combo > 1 ? sounds.blast2 : sounds.blast);
                 if (tier >= 0) praise(tier, detail);
-                else {
-                    show("", detail);
-                    play(combo > 1 ? sounds.blast2 : sounds.blast);
-                }
-                shake = cell * (lines > 1 || blown > 0 || allClear ? 0.3f : 0.14f);
+                else show("", detail);
+                shake = cell * (lines > 1 || allClear ? 0.3f : 0.14f);
                 buzz(HapticFeedbackConstants.LONG_PRESS);
             } else {
                 combo = 0;
                 play(sounds.drop);
+                if (snug) praise(2, "");
             }
 
             if (!levelMode && score > best) {
@@ -549,6 +543,22 @@ public class MainActivity extends Activity {
             gameOver = !anyMoveLeft() && swaps == 0;
         }
 
+        // True when every side of the piece rests against a block or the wall
+        private boolean snug(int[][] p, int row, int col) {
+            int blocks = 0;
+            for (int[] b : p) {
+                for (int[] d : new int[][]{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+                    int r = row + b[0] + d[0], c = col + b[1] + d[1];
+                    boolean own = false;
+                    for (int[] q : p) if (row + q[0] == r && col + q[1] == c) own = true;
+                    if (own || r < 0 || r >= N || c < 0 || c >= N) continue;
+                    if (board[r][c] == 0) return false;
+                    blocks++;
+                }
+            }
+            return blocks >= 2;
+        }
+
         private void win() {
             levelWon = true;
             int par = 6 + starsTotal / 2;
@@ -560,7 +570,7 @@ public class MainActivity extends Activity {
             later(() -> play(sounds.win), 1500);
         }
 
-        // Clears full lines. A cleared bomb also takes its neighbours, in a chain.
+        // Clears full lines.
         private int clearLines() {
             boolean[][] gone = new boolean[N][N];
             ArrayList<int[]> queue = new ArrayList<>();
@@ -590,19 +600,6 @@ public class MainActivity extends Activity {
                     }
                 }
             }
-            blown = 0;
-            for (int i = 0; i < queue.size(); i++) {
-                int[] q = queue.get(i);
-                if (!bomb[q[0]][q[1]]) continue;
-                for (int r = Math.max(0, q[0] - 1); r <= Math.min(N - 1, q[0] + 1); r++) {
-                    for (int c = Math.max(0, q[1] - 1); c <= Math.min(N - 1, q[1] + 1); c++) {
-                        if (gone[r][c] || board[r][c] == 0) continue;
-                        gone[r][c] = true;
-                        blown++;
-                        queue.add(new int[]{r, c});
-                    }
-                }
-            }
             for (int[] q : queue) {
                 int r = q[0], c = q[1];
                 burst(r, c, board[r][c]);
@@ -610,20 +607,41 @@ public class MainActivity extends Activity {
                         35 * (Math.abs(r - dropped[0][0]) + Math.abs(c - dropped[0][1]))});
                 if (star[r][c]) starsLeft--;
                 board[r][c] = 0;
-                bomb[r][c] = false;
                 star[r][c] = false;
             }
             return lines;
         }
 
+        // One broken piece of crystal: three faces of different brightness, a bright
+        // edge, and now and then a glint as it turns
+        private void shard(Canvas canvas, Spark s) {
+            float turn = s.angle + s.spin * (1 - s.life);
+            float reach = s.size * (0.55f + 0.45f * s.life);
+            float[] x = new float[3], y = new float[3];
+            float[] corner = {0f, 2.3f, 4.1f}, length = {1.35f, 0.75f, 0.95f};
+            for (int i = 0; i < 3; i++) {
+                x[i] = s.x + (float) Math.cos(turn + corner[i]) * reach * length[i];
+                y[i] = s.y + (float) Math.sin(turn + corner[i]) * reach * length[i];
+            }
+            int fade = (int) (Math.min(1f, s.life * 1.6f) * 255);
+            face(canvas, tone(s.color, 0.55f), fade, x[0], y[0], x[1], y[1], s.x, s.y);
+            face(canvas, s.color, fade, x[1], y[1], x[2], y[2], s.x, s.y);
+            face(canvas, tone(s.color, -0.35f), fade, x[2], y[2], x[0], y[0], s.x, s.y);
+            face(canvas, 0xFFFFFF, fade * 200 / 255, x[0], y[0], x[1], y[1],
+                 x[1] + (s.x - x[1]) * 0.14f, y[1] + (s.y - y[1]) * 0.14f);
+            if (Math.sin(turn * 2) > 0.93) star(canvas, x[0], y[0], reach, fade);
+        }
+
         private void burst(int r, int c, int color) {
-            for (int i = 0; i < 4; i++) {
+            for (int i = 0; i < 7; i++) {
                 Spark s = new Spark();
-                s.x = boardLeft + (c + 0.5f) * cell;
-                s.y = boardTop + (r + 0.5f) * cell;
-                s.vx = (random.nextFloat() - 0.5f) * cell * 14;
-                s.vy = (random.nextFloat() - 0.7f) * cell * 14;
-                s.size = cell * (0.1f + random.nextFloat() * 0.18f);
+                s.x = boardLeft + (c + 0.2f + random.nextFloat() * 0.6f) * cell;
+                s.y = boardTop + (r + 0.2f + random.nextFloat() * 0.6f) * cell;
+                s.vx = (random.nextFloat() - 0.5f) * cell * 13;
+                s.vy = (random.nextFloat() - 0.75f) * cell * 13;
+                s.size = cell * (0.12f + random.nextFloat() * 0.2f);
+                s.angle = random.nextFloat() * 6.3f;
+                s.spin = (random.nextFloat() - 0.5f) * 22;
                 s.color = color;
                 sparks.add(s);
             }
@@ -847,7 +865,6 @@ public class MainActivity extends Activity {
                         }
                         tile(canvas, x, y, cell, board[r][c], 255);
                         if (star[r][c]) text(canvas, "★", x + cell / 2, y + cell * 0.7f, cell * 0.55f, 0xFFFFFFFF);
-                        if (bomb[r][c]) bombMark(canvas, x, y, cell);
                     }
                 }
             }
@@ -885,8 +902,6 @@ public class MainActivity extends Activity {
                 later(() -> play(sounds.over), 150);
                 later(() -> play(sounds.again), 3500);
                 if (!levelMode && score > startBest) later(() -> {
-                    show(WORDS[3] + "!", "");
-                    praiseTier = 3;
                     play(sounds.best);
                 }, 4100);
             }
@@ -1050,11 +1065,7 @@ public class MainActivity extends Activity {
                     it.remove();
                     continue;
                 }
-                float long_ = s.size * s.life * 1.1f, turn = s.life * 9 + s.vx * 0.01f;
-                float dx = (float) Math.cos(turn) * long_, dy = (float) Math.sin(turn) * long_;
-                int fade = (int) (s.life * 255);
-                face(canvas, s.color, fade, s.x + dx, s.y + dy, s.x - dy * 0.4f, s.y + dx * 0.4f, s.x - dx, s.y - dy);
-                face(canvas, tone(s.color, 0.7f), fade, s.x + dx, s.y + dy, s.x + dy * 0.4f, s.y - dx * 0.4f, s.x - dx, s.y - dy);
+                shard(canvas, s);
             }
 
             long age = now - bannerStart;
@@ -1063,13 +1074,21 @@ public class MainActivity extends Activity {
                 float y = boardTop + cell * 4 - age * cell / 1500f;
                 int alpha = age < 800 ? 255 : (int) (255 * (1200 - age) / 400);
                 paint.setShadowLayer(14, 0, 6, 0xFF000000);
-                float size = cell * (banner.length() > 10 ? 1.05f : 1.4f) * pop;
+                float size = cell * 1.25f;
                 paint.setTextSize(size);
-                float step = size * 0.66f, x = w / 2f - step * (banner.length() - 1) / 2f;
+                float full = paint.measureText(banner);
+                if (full > w * 0.86f) size *= w * 0.86f / full;
+                size *= Math.min(1f, pop);
+                paint.setTextSize(size);
+                float x = w / 2f - paint.measureText(banner) / 2f;
                 for (int i = 0; i < banner.length(); i++) {
-                    float hop = (float) Math.abs(Math.sin(age / 130.0 - i * 0.55)) * size * 0.22f;
-                    text(canvas, banner.substring(i, i + 1), x + i * step, y - hop, size,
+                    String letter = banner.substring(i, i + 1);
+                    paint.setTextSize(size);
+                    float wide = paint.measureText(letter);
+                    float hop = (float) Math.abs(Math.sin(age / 130.0 - i * 0.55)) * size * 0.12f;
+                    text(canvas, letter, x + wide / 2, y - hop, size,
                          (alpha << 24) | (COLORS[(i + praiseTier) % COLORS.length] & 0x00FFFFFF));
+                    x += wide;
                 }
                 if (!subBanner.isEmpty())
                     text(canvas, subBanner, w / 2f, y + cell * 0.85f, cell * 0.55f, (alpha << 24) | 0x00FFFFFF);
@@ -1120,27 +1139,27 @@ public class MainActivity extends Activity {
         }
 
         // A square block bevelled on all four sides
-        // A cut crystal: eight slanted faces around a flat top, lit from the upper left,
-        // with a glint across it
+        private final RectF block = new RectF();
+
+        private void round(Canvas canvas, float l, float t, float r, float b, float corner, int color, int alpha) {
+            paint.setColor((color & 0x00FFFFFF) | (alpha << 24));
+            block.set(l, t, r, b);
+            canvas.drawRoundRect(block, corner, corner, paint);
+        }
+
         private void tile(Canvas canvas, float x, float y, float size, int color, int alpha) {
-            float gap = size * 0.025f, cut = size * 0.16f, in = size * 0.2f;
-            float l = x + gap, t = y + gap, r = x + size - gap, b = y + size - gap;
-            float[] o = {l + cut, t, r - cut, t, r, t + cut, r, b - cut, r - cut, b, l + cut, b, l, b - cut, l, t + cut};
-            float L = l + in, T = t + in, R = r - in, B = b - in, k = cut * 0.55f;
-            float[] m = {L + k, T, R - k, T, R, T + k, R, B - k, R - k, B, L + k, B, L, B - k, L, T + k};
-            // top, top right, right, bottom right, bottom, bottom left, left, top left
-            float[] light = {0.62f, 0.22f, -0.18f, -0.42f, -0.34f, -0.12f, 0.2f, 0.78f};
-            for (int i = 0; i < 8; i++) {
-                int a = i * 2, c = (i * 2 + 2) % 16;
-                face(canvas, tone(color, light[i]), alpha, o[a], o[a + 1], o[c], o[c + 1],
-                     m[c], m[c + 1], m[a], m[a + 1]);
-            }
-            face(canvas, tone(color, 0.06f), alpha, m);
-            // the two halves of the top catch the light differently
-            face(canvas, tone(color, 0.34f), alpha, m[0], m[1], m[2], m[3], m[4], m[5], m[12], m[13], m[14], m[15]);
-            face(canvas, 0xFFFFFF, alpha * 170 / 255, L + size * 0.04f, T + size * 0.2f,
-                 L + size * 0.2f, T + size * 0.04f, L + size * 0.27f, T + size * 0.04f, L + size * 0.04f, T + size * 0.27f);
-            star(canvas, R - size * 0.02f, T + size * 0.02f, size * 0.11f, alpha * 210 / 255);
+            float g = size * 0.025f, l = x + g, t = y + g, r = x + size - g, b = y + size - g;
+            float cx = x + size / 2, cy = y + size / 2;
+            // a solid jewel: deep rounded edge, a raised cushion and a diamond heart
+            round(canvas, l, t, r, b, size * 0.2f, tone(color, -0.42f), alpha);
+            round(canvas, l, t, r, b - size * 0.08f, size * 0.2f, tone(color, 0.3f), alpha);
+            round(canvas, l + size * 0.07f, t + size * 0.08f, r - size * 0.07f, b - size * 0.12f, size * 0.15f, tone(color, -0.06f), alpha);
+            float d = size * 0.28f, my = cy - size * 0.02f;
+            face(canvas, tone(color, 0.45f), alpha, cx - d, my, cx, my - d, cx, my);
+            face(canvas, tone(color, 0.22f), alpha, cx, my - d, cx + d, my, cx, my);
+            face(canvas, tone(color, -0.2f), alpha, cx + d, my, cx, my + d, cx, my);
+            face(canvas, tone(color, 0.06f), alpha, cx, my + d, cx - d, my, cx, my);
+            round(canvas, l + size * 0.14f, t + size * 0.12f, l + size * 0.36f, t + size * 0.18f, size * 0.03f, 0xFFFFFF, alpha * 190 / 255);
         }
 
         // Mixes the colour with white (amount above 0) or with black (below 0)
@@ -1167,19 +1186,11 @@ public class MainActivity extends Activity {
             canvas.drawPath(path, paint);
         }
 
-        private void bombMark(Canvas canvas, float x, float y, float size) {
-            paint.setColor(0xFF2A1420);
-            canvas.drawCircle(x + size * 0.5f, y + size * 0.56f, size * 0.24f, paint);
-            paint.setColor(0xFFFFF27A);
-            canvas.drawCircle(x + size * 0.7f, y + size * 0.3f, size * 0.11f, paint);
-        }
-
         private void drawPiece(Canvas canvas, int index, float x, float y, float size, int alpha) {
             int[][] p = pieces[index];
             for (int i = 0; i < p.length; i++) {
                 float left = x + p[i][1] * size, top = y + p[i][0] * size;
                 tile(canvas, left, top, size, pieceColors[index], alpha);
-                if (pieceBomb[index] == i) bombMark(canvas, left, top, size);
             }
         }
 

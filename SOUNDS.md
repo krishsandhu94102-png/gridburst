@@ -1,7 +1,7 @@
 # Sounds
 
 - Spoken words (praise, game over, new high score, congratulations): generated with the Kokoro-82M
-  text-to-speech model (voice af_bella), Apache 2.0, run with sherpa-onnx (https://github.com/k2-fsa/sherpa-onnx).
+  text-to-speech model (voice am_michael), Apache 2.0, run with sherpa-onnx (https://github.com/k2-fsa/sherpa-onnx).
   These are AI voices.
 - Pick, place, blast and praise effects: synthesized for this game, with CC0 glass hits from Kenney
   (kenney.nl) layered in.
