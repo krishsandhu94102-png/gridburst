@@ -1,0 +1,414 @@
+package com.example.gridburst;
+
+import java.util.ArrayList;
+import java.util.Random;
+
+/** The rules of the game, with nothing from Android in them, so they can be tested anywhere. */
+final class Puzzle {
+    static final int N = 8, LEVELS = 50, COLOURS = 6;
+    /** A combo survives this many placements in a row that clear nothing, minus one. */
+    static final int COMBO_GRACE = 3;
+
+    static final int GOOD = 0, GREAT = 1, PERFECT = 2, EXCELLENT = 3, UNBELIEVABLE = 4, UNEXPECTED = 5;
+
+    // Each shape is a list of {row, column} cells. Easier shapes come first.
+    static final int[][][] SHAPES = {
+        {{0,0}},
+        {{0,0},{0,1}}, {{0,0},{1,0}},
+        {{0,0},{0,1},{0,2}}, {{0,0},{1,0},{2,0}},
+        {{0,0},{0,1},{1,0},{1,1}},
+        {{0,0},{1,0},{1,1}}, {{0,1},{1,0},{1,1}}, {{0,0},{0,1},{1,0}}, {{0,0},{0,1},{1,1}},
+        {{0,0},{0,1},{0,2},{0,3}}, {{0,0},{1,0},{2,0},{3,0}},
+        {{0,0},{0,1},{0,2},{1,0},{1,1},{1,2}}, {{0,0},{0,1},{1,0},{1,1},{2,0},{2,1}},
+        {{0,0},{0,1},{0,2},{1,1}}, {{0,1},{1,0},{1,1},{1,2}},
+        {{0,0},{1,0},{2,0},{2,1}}, {{0,1},{1,1},{2,0},{2,1}},
+        {{0,0},{0,1},{1,1},{1,2}}, {{0,1},{0,2},{1,0},{1,1}},
+        {{0,0},{0,1},{0,2},{0,3},{0,4}}, {{0,0},{1,0},{2,0},{3,0},{4,0}},
+        {{0,0},{0,1},{0,2},{1,0},{2,0}}, {{0,0},{0,1},{0,2},{1,2},{2,2}},
+        {{0,0},{1,1},{2,2}}, {{0,2},{1,1},{2,0}},
+        {{0,0},{0,1},{0,2},{1,0},{1,1},{1,2},{2,0},{2,1},{2,2}}
+    };
+    // The awkward big ones after this point are kept away from a brand new game
+    private static final int EASY_POOL = 20;
+
+    /** What one placement did, so that the screen can animate it. */
+    static final class Move {
+        int[][] cells;
+        int colour, lines, combo, tier = -1;
+        final ArrayList<int[]> cleared = new ArrayList<>();   // row, column, colour
+        final ArrayList<Integer> beams = new ArrayList<>();   // rows 0-7, columns 8-15
+        long points, bonus;
+        boolean allClear;
+    }
+
+    final int[][] board = new int[N][N];             // 0 = empty, else colour 1-6
+    final boolean[][] star = new boolean[N][N];      // blocks a level asks you to clear
+    final int[] piece = {-1, -1, -1};                // shape number, -1 = used up
+    final int[] pieceColour = new int[3];
+    final int[] dealt = new int[3];                  // counts up whenever a slot gets a new piece
+    Random random = new Random();
+    boolean levelMode, over, won;
+    int level = 1, combo, misses, swaps, moves, starsLeft, starsTotal;
+    long score;
+
+    private void reset() {
+        for (int r = 0; r < N; r++)
+            for (int c = 0; c < N; c++) {
+                board[r][c] = 0;
+                star[r][c] = false;
+            }
+        for (int i = 0; i < 3; i++) piece[i] = -1;
+        score = 0;
+        combo = misses = moves = starsLeft = starsTotal = 0;
+        swaps = 2;
+        over = won = false;
+    }
+
+    void startClassic() {
+        reset();
+        levelMode = false;
+        deal(true);
+    }
+
+    void startLevel(int number) {
+        reset();
+        levelMode = true;
+        level = number;
+        buildLevel();
+        deal(true);
+    }
+
+    // The same level number always gives the same starting blocks
+    private void buildLevel() {
+        Random layout = new Random(level * 7919L + 13);
+        int wanted = 8 + (level - 1) / 2;
+        int[] inRow = new int[N], inCol = new int[N];
+        for (int attempt = 0; attempt < 2000 && starsTotal < wanted; attempt++) {
+            int[][] p = SHAPES[layout.nextInt(10)];
+            int row = layout.nextInt(N), col = layout.nextInt(N);
+            if (!fits(p, row, col)) continue;
+            int colour = 1 + layout.nextInt(COLOURS);
+            for (int[] b : p) {
+                int r = row + b[0], c = col + b[1];
+                // At most 5 per line, so no line starts out nearly complete
+                if (starsTotal >= wanted || inRow[r] >= 5 || inCol[c] >= 5) continue;
+                board[r][c] = colour;
+                star[r][c] = true;
+                inRow[r]++;
+                inCol[c]++;
+                starsTotal++;
+            }
+        }
+        starsLeft = starsTotal;
+    }
+
+    int[][] shape(int slot) {
+        return piece[slot] < 0 ? null : SHAPES[piece[slot]];
+    }
+
+    boolean fits(int[][] p, int row, int col) {
+        for (int[] b : p) {
+            int r = row + b[0], c = col + b[1];
+            if (r < 0 || r >= N || c < 0 || c >= N || board[r][c] != 0) return false;
+        }
+        return true;
+    }
+
+    boolean canPlace(int slot) {
+        int[][] p = shape(slot);
+        if (p == null) return false;
+        for (int r = 0; r < N; r++)
+            for (int c = 0; c < N; c++)
+                if (fits(p, r, c)) return true;
+        return false;
+    }
+
+    boolean anyMove() {
+        return canPlace(0) || canPlace(1) || canPlace(2);
+    }
+
+    /** Puts a piece down. Returns null when that is not allowed. */
+    Move place(int slot, int row, int col) {
+        int[][] p = shape(slot);
+        if (p == null || over || won || !fits(p, row, col)) return null;
+        boolean snug = snug(p, row, col);
+        Move move = new Move();
+        move.colour = pieceColour[slot];
+        move.cells = new int[p.length][];
+        for (int i = 0; i < p.length; i++) {
+            int r = row + p[i][0], c = col + p[i][1];
+            board[r][c] = move.colour;
+            move.cells[i] = new int[]{r, c};
+        }
+        piece[slot] = -1;
+        moves++;
+        move.points = p.length * 10L;
+        clearLines(move);
+        if (move.lines > 0) {
+            combo++;
+            misses = 0;
+            move.allClear = isEmpty();
+            move.bonus = 100L * move.lines * move.lines * combo + (move.allClear ? 3000L * combo : 0);
+            // Emptying the whole board is the rarest feat; then many lines at once,
+            // then a piece that sits exactly where it belongs
+            move.tier = move.allClear ? UNBELIEVABLE : move.lines >= 5 ? UNEXPECTED
+                    : move.lines == 4 ? EXCELLENT : move.lines == 3 ? GREAT
+                    : snug ? PERFECT : move.lines == 2 ? GOOD : -1;
+        } else {
+            if (combo > 0 && ++misses >= COMBO_GRACE) combo = misses = 0;
+            if (snug) move.tier = PERFECT;
+        }
+        move.combo = combo;
+        score += move.points + move.bonus;
+        if (levelMode && starsLeft == 0) {
+            won = true;
+            return move;
+        }
+        if (piece[0] < 0 && piece[1] < 0 && piece[2] < 0) deal(true);
+        over = !anyMove() && swaps == 0;
+        return move;
+    }
+
+    boolean swap() {
+        if (swaps == 0 || over || won) return false;
+        swaps--;
+        deal(false);
+        over = !anyMove() && swaps == 0;
+        return true;
+    }
+
+    /** Stars earned for a finished level: fewer moves earn more. */
+    int stars() {
+        int par = 16 + starsTotal / 2;
+        return moves <= par ? 3 : moves <= par * 17 / 10 ? 2 : 1;
+    }
+
+    // True when every side of the piece rests against a block or the wall
+    private boolean snug(int[][] p, int row, int col) {
+        int blocks = 0;
+        for (int[] b : p) {
+            for (int[] d : new int[][]{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+                int r = row + b[0] + d[0], c = col + b[1] + d[1];
+                boolean own = false;
+                for (int[] q : p) if (row + q[0] == r && col + q[1] == c) own = true;
+                if (own || r < 0 || r >= N || c < 0 || c >= N) continue;
+                if (board[r][c] == 0) return false;
+                blocks++;
+            }
+        }
+        return blocks >= 2;
+    }
+
+    private void clearLines(Move move) {
+        boolean[][] gone = new boolean[N][N];
+        for (int i = 0; i < N; i++) {
+            boolean fullRow = true, fullCol = true;
+            for (int j = 0; j < N; j++) {
+                if (board[i][j] == 0) fullRow = false;
+                if (board[j][i] == 0) fullCol = false;
+            }
+            if (fullRow) {
+                move.lines++;
+                move.beams.add(i);
+                for (int j = 0; j < N; j++) gone[i][j] = true;
+            }
+            if (fullCol) {
+                move.lines++;
+                move.beams.add(N + i);
+                for (int j = 0; j < N; j++) gone[j][i] = true;
+            }
+        }
+        for (int r = 0; r < N; r++)
+            for (int c = 0; c < N; c++) {
+                if (!gone[r][c]) continue;
+                move.cleared.add(new int[]{r, c, board[r][c]});
+                if (star[r][c]) starsLeft--;
+                board[r][c] = 0;
+                star[r][c] = false;
+            }
+    }
+
+    boolean isEmpty() {
+        for (int[] row : board)
+            for (int value : row)
+                if (value != 0) return false;
+        return true;
+    }
+
+    // ---------- Dealing new pieces ----------
+
+    // Fills empty slots, or replaces the remaining pieces after a swap
+    private void deal(boolean fillEmpty) {
+        boolean[] change = new boolean[3];
+        for (int i = 0; i < 3; i++) change[i] = fillEmpty || piece[i] >= 0;
+
+        // Gentle at first, then slowly harder
+        int pool, helpful;
+        if (levelMode) {
+            pool = Math.min(SHAPES.length, 14 + level / 4);
+            helpful = 78 - level / 3;
+        } else {
+            pool = score < 1500 ? EASY_POOL : SHAPES.length;
+            helpful = score < 2000 ? 85 : score < 10000 ? 68 : score < 40000 ? 52 : score < 150000 ? 40 : 30;
+        }
+        for (int i = 0; i < 3; i++) if (change[i]) dealt[i]++;
+
+        if (random.nextInt(100) >= helpful) {
+            for (int attempt = 0; attempt < 30; attempt++) {
+                for (int i = 0; i < 3; i++) {
+                    if (!change[i]) continue;
+                    piece[i] = random.nextInt(pool);
+                    pieceColour[i] = 1 + random.nextInt(COLOURS);
+                }
+                if (anyMove()) return;
+            }
+        }
+        helpfulDeal(change, pool);
+    }
+
+    // Plays each new piece on a copy of the board and prefers ones that clear lines
+    private void helpfulDeal(boolean[] change, int pool) {
+        int[][] real = new int[N][];
+        for (int r = 0; r < N; r++) real[r] = board[r].clone();
+
+        for (int i = 0; i < 3; i++) {
+            if (!change[i]) continue;
+            double top = -1;
+            int chosen = -1, row = 0, col = 0;
+            for (int k = 0; k < pool; k++) {
+                int[][] p = SHAPES[k];
+                double luck = random.nextDouble() * 25;
+                for (int r = 0; r < N; r++) {
+                    for (int c = 0; c < N; c++) {
+                        if (!fits(p, r, c)) continue;
+                        double value = rate(p, r, c) + luck;
+                        if (value > top) {
+                            top = value;
+                            chosen = k;
+                            row = r;
+                            col = c;
+                        }
+                    }
+                }
+            }
+            piece[i] = Math.max(0, chosen);
+            pieceColour[i] = 1 + random.nextInt(COLOURS);
+            if (chosen >= 0) {
+                for (int[] b : SHAPES[chosen]) board[row + b[0]][col + b[1]] = 1;
+                removeFull();
+            }
+        }
+        for (int r = 0; r < N; r++) board[r] = real[r];
+    }
+
+    // How good a spot is for a piece. Creates no objects, so dealing never makes the game stutter.
+    double rate(int[][] p, int row, int col) {
+        int touching = 0;
+        for (int[] b : p) {
+            int r = row + b[0], c = col + b[1];
+            if (r == 0 || board[r - 1][c] != 0) touching++;
+            if (r == N - 1 || board[r + 1][c] != 0) touching++;
+            if (c == 0 || board[r][c - 1] != 0) touching++;
+            if (c == N - 1 || board[r][c + 1] != 0) touching++;
+        }
+        double value = touching * 5 + p.length;
+        for (int[] b : p) board[row + b[0]][col + b[1]] = 1;
+
+        int rows = 0, cols = 0;   // one bit for every full line
+        for (int i = 0; i < N; i++) {
+            boolean fullRow = true, fullCol = true;
+            for (int j = 0; j < N; j++) {
+                if (board[i][j] == 0) fullRow = false;
+                if (board[j][i] == 0) fullCol = false;
+            }
+            if (fullRow) rows |= 1 << i;
+            if (fullCol) cols |= 1 << i;
+        }
+        int lines = Integer.bitCount(rows) + Integer.bitCount(cols);
+        if (lines > 0) {
+            boolean empties = true;
+            for (int r = 0; r < N; r++) {
+                for (int c = 0; c < N; c++) {
+                    boolean goes = (rows & (1 << r)) != 0 || (cols & (1 << c)) != 0;
+                    if (goes && star[r][c]) value += 30;
+                    if (!goes && board[r][c] != 0) empties = false;
+                }
+            }
+            value += lines * 100 + (empties ? 10000 : 0);
+        }
+        for (int[] b : p) board[row + b[0]][col + b[1]] = 0;
+        return value;
+    }
+
+    private int removeFull() {
+        boolean[] fullRow = new boolean[N], fullCol = new boolean[N];
+        int lines = 0;
+        for (int i = 0; i < N; i++) {
+            fullRow[i] = fullCol[i] = true;
+            for (int j = 0; j < N; j++) {
+                if (board[i][j] == 0) fullRow[i] = false;
+                if (board[j][i] == 0) fullCol[i] = false;
+            }
+            if (fullRow[i]) lines++;
+            if (fullCol[i]) lines++;
+        }
+        for (int r = 0; r < N; r++)
+            for (int c = 0; c < N; c++)
+                if (fullRow[r] || fullCol[c]) board[r][c] = 0;
+        return lines;
+    }
+
+    // ---------- Keeping an unfinished game ----------
+
+    String save() {
+        StringBuilder out = new StringBuilder("1;");
+        for (int[] row : board)
+            for (int value : row) out.append(value);
+        for (int i = 0; i < 3; i++) out.append(';').append(piece[i]).append(';').append(pieceColour[i]);
+        out.append(';').append(score).append(';').append(combo).append(';').append(misses)
+           .append(';').append(swaps).append(';').append(moves);
+        return out.toString();
+    }
+
+    /** Brings back a saved classic game. Returns false, changing nothing, if the text is damaged. */
+    boolean load(String saved) {
+        try {
+            String[] f = saved.split(";");
+            if (f.length != 13 || !f[0].equals("1") || f[1].length() != N * N) return false;
+            int[] cells = new int[N * N];
+            for (int i = 0; i < cells.length; i++) {
+                cells[i] = f[1].charAt(i) - '0';
+                if (cells[i] < 0 || cells[i] > COLOURS) return false;
+            }
+            int[] p = new int[3], colour = new int[3];
+            for (int i = 0; i < 3; i++) {
+                p[i] = Integer.parseInt(f[2 + i * 2]);
+                colour[i] = Integer.parseInt(f[3 + i * 2]);
+                if (p[i] < -1 || p[i] >= SHAPES.length) return false;
+                if (p[i] >= 0 && (colour[i] < 1 || colour[i] > COLOURS)) return false;
+            }
+            long points = Long.parseLong(f[8]);
+            int c = Integer.parseInt(f[9]), m = Integer.parseInt(f[10]);
+            int s = Integer.parseInt(f[11]), n = Integer.parseInt(f[12]);
+            if (points < 0 || s < 0 || s > 2 || (p[0] < 0 && p[1] < 0 && p[2] < 0)) return false;
+
+            reset();
+            levelMode = false;
+            for (int i = 0; i < cells.length; i++) board[i / N][i % N] = cells[i];
+            for (int i = 0; i < 3; i++) {
+                piece[i] = p[i];
+                pieceColour[i] = colour[i];
+                dealt[i]++;
+            }
+            score = points;
+            combo = c;
+            misses = m;
+            swaps = s;
+            moves = n;
+            over = !anyMove() && swaps == 0;
+            return true;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+}
