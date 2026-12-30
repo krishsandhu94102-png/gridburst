@@ -206,6 +206,20 @@ def focused():
 def launch():
     shell('am start -W -n ' + ACTIVITY)
     time.sleep(4)
+    # A slow emulator sometimes shows "isn't responding" for its own apps; press Wait and carry on
+    for _ in range(4):
+        focus = focused()
+        if 'Not Responding' not in focus or APP in focus:
+            break
+        note('dismissed a system dialog', focus)
+        shell('input tap 300 %d' % (int(screen_height()) * 0.566))
+        time.sleep(3)
+        shell('am start -W -n ' + ACTIVITY)
+        time.sleep(3)
+
+
+def screen_height():
+    return re.findall(r'\d+x(\d+)', shell('wm size'))[-1]
 
 
 def prepare():
@@ -213,6 +227,8 @@ def prepare():
     shell('setprop log.tag.BlasterTest DEBUG')
     shell('settings put secure immersive_mode_confirmations confirmed')
     shell('settings put system screen_off_timeout 1800000')
+    shell('settings put global hide_error_dialogs 1')
+    time.sleep(25)   # let the freshly started system settle down
     shell('input keyevent 82')
     adb('logcat', '-G', '16M')
     adb('logcat', '-c')
