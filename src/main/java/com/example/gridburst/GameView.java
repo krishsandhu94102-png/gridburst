@@ -121,6 +121,8 @@ final class GameView extends View {
     private final long[] dealtAt = new long[3];
     private final float[] knob = new float[3];
     private String lastLogged = "";
+    private long drawTime, slowestDraw;
+    private int drawn;
 
     GameView(Context context) {
         super(context);
@@ -413,6 +415,7 @@ final class GameView extends View {
 
     @Override
     protected void onDraw(Canvas canvas) {
+        long started = System.nanoTime();
         long now = SystemClock.uptimeMillis();
         float dt = Math.min(0.05f, (now - lastFrame) / 1000f);
         lastFrame = now;
@@ -428,6 +431,7 @@ final class GameView extends View {
         else settingsSince = 0;
 
         logButtons();
+        logSpeed(System.nanoTime() - started);
         postInvalidateOnAnimation();   // keeps every animation smooth
     }
 
@@ -1451,6 +1455,17 @@ final class GameView extends View {
         if (Log.isLoggable(TAG, Log.DEBUG)) {
             Log.d(TAG, "state over=" + puzzle.over + " won=" + puzzle.won + " game=" + puzzle.save());
         }
+    }
+
+    private void logSpeed(long nanos) {
+        drawTime += nanos;
+        slowestDraw = Math.max(slowestDraw, nanos);
+        if (++drawn < 120) return;
+        if (Log.isLoggable(TAG, Log.DEBUG)) {
+            Log.d(TAG, "speed average=" + drawTime / drawn / 100000 / 10f + "ms slowest=" + slowestDraw / 1000000 + "ms");
+        }
+        drawTime = slowestDraw = 0;
+        drawn = 0;
     }
 
     private void logButtons() {

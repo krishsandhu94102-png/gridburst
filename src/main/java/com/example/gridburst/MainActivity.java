@@ -38,6 +38,7 @@ public class MainActivity extends Activity {
             return insets;
         });
         hideBars();
+        game.post(this::hideBars);   // once more when the window is really on screen
     }
 
     @Override
@@ -79,6 +80,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        hideBars();
         game.setActive(true);
     }
 

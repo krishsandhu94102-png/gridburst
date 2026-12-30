@@ -127,6 +127,17 @@ final class Puzzle {
         return canPlace(0) || canPlace(1) || canPlace(2);
     }
 
+    // Which word a clearing move has earned. Emptying the whole board is the rarest feat.
+    // The bigger words can also be earned by a long run of clears, at set combo numbers.
+    static int praise(int lines, int combo, boolean emptied, boolean snug) {
+        if (emptied) return UNBELIEVABLE;
+        if (lines >= 5 || (combo >= 12 && (combo - 12) % 8 == 0)) return UNEXPECTED;
+        if (lines == 4 || combo == 8) return EXCELLENT;
+        if (lines == 3 || combo == 4) return GREAT;
+        if (snug) return PERFECT;
+        return lines == 2 ? GOOD : -1;
+    }
+
     /** Puts a piece down. Returns null when that is not allowed. */
     Move place(int slot, int row, int col) {
         int[][] p = shape(slot);
@@ -149,11 +160,7 @@ final class Puzzle {
             misses = 0;
             move.allClear = isEmpty();
             move.bonus = 100L * move.lines * move.lines * combo + (move.allClear ? 3000L * combo : 0);
-            // Emptying the whole board is the rarest feat; then many lines at once,
-            // then a piece that sits exactly where it belongs
-            move.tier = move.allClear ? UNBELIEVABLE : move.lines >= 5 ? UNEXPECTED
-                    : move.lines == 4 ? EXCELLENT : move.lines == 3 ? GREAT
-                    : snug ? PERFECT : move.lines == 2 ? GOOD : -1;
+            move.tier = praise(move.lines, combo, move.allClear, snug);
         } else {
             if (combo > 0 && ++misses >= COMBO_GRACE) combo = misses = 0;
             if (snug) move.tier = PERFECT;
@@ -326,15 +333,14 @@ final class Puzzle {
         }
         int lines = Integer.bitCount(rows) + Integer.bitCount(cols);
         if (lines > 0) {
-            boolean empties = true;
+            // Emptying the board gets no extra push here, so that doing it stays special
             for (int r = 0; r < N; r++) {
                 for (int c = 0; c < N; c++) {
                     boolean goes = (rows & (1 << r)) != 0 || (cols & (1 << c)) != 0;
                     if (goes && star[r][c]) value += 30;
-                    if (!goes && board[r][c] != 0) empties = false;
                 }
             }
-            value += lines * 100 + (empties ? 10000 : 0);
+            value += lines * 100;
         }
         for (int[] b : p) board[row + b[0]][col + b[1]] = 0;
         return value;

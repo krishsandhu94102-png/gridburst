@@ -389,6 +389,11 @@ def finish():
     trouble = [l for l in everything.splitlines()
                if re.search(r'(SoundPool|MediaPlayer|AudioTrack).*(error|fail|unable)', l, re.I)]
     note('audio warnings', trouble[:10])
+    speed = re.findall(r'speed average=([\d.]+)ms slowest=(\d+)ms', everything)
+    if speed:
+        averages = sorted(float(a) for a, _ in speed)
+        note('time the game needs to draw a frame (ms)', 'typical %.1f, worst average %.1f, single slowest %d' % (
+            averages[len(averages) // 2], averages[-1], max(int(b) for _, b in speed)))
     vibes = shell('dumpsys vibrator_manager 2>/dev/null | grep -c %s' % APP).strip()
     note('vibrations recorded by Android', vibes)
     note('memory', '\n'.join(l for l in shell('dumpsys meminfo ' + APP).splitlines() if 'TOTAL' in l))

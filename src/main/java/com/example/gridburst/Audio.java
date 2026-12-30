@@ -20,7 +20,7 @@ final class Audio {
         "pick", "place", "blast", "blast2", "over", "again", "best", "win",
         "good", "great", "perfect", "excellent", "unbelievable", "unexpected"
     };
-    private static final float MUSIC_LEVEL = 0.32f, DUCKED_LEVEL = 0.09f;
+    private static final float MUSIC_LEVEL = 0.26f, DUCKED_LEVEL = 0.08f;
 
     boolean musicOn = true, soundOn = true, buzzOn = true;
 
