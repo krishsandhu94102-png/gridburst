@@ -377,6 +377,10 @@ final class GameView extends View {
             audio.play(Audio.PLACE);
             audio.buzz(24, 110);
         }
+        // The points must not hide behind the praise word, so then they start below it
+        if (!puzzle.over && move.tier >= 0 && rise.y > boardTop + cell * 1.6f) {
+            rise.y = Math.max(rise.y, boardTop + cell * 6.3f);
+        }
         // A last move that leaves no space gets no praise
         if (puzzle.over) {
             banner = null;
