@@ -1,0 +1,181 @@
+{
+ "checks": [
+  {
+   "name": "app installs",
+   "ok": true,
+   "detail": "Performing Streamed Install\nSuccess\n"
+  },
+  {
+   "name": "game is in front",
+   "ok": true,
+   "detail": "mCurrentFocus=Window{d7431fd u0 com.mygames.gridburst/com.example.gridburst.MainActivity}\n  mFocusedApp=ActivityRecord{25daa26 u0 com.mygames.gridburst/com.example.gridburst.MainActivity t8}"
+  },
+  {
+   "name": "menu shows play, levels, settings",
+   "ok": true,
+   "detail": "{2: (974, 233), 4: (540, 1632), 5: (540, 1939)}"
+  },
+  {
+   "name": "settings button is top right",
+   "ok": true,
+   "detail": "(974, 233)"
+  },
+  {
+   "name": "settings box opens",
+   "ok": true,
+   "detail": "{9: (976, 826), 10: (540, 1166), 11: (540, 1384), 12: (540, 1602)}"
+  },
+  {
+   "name": "play opens a game",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "every drag landed exactly where aimed",
+   "ok": true,
+   "detail": "{'placed': 22, 'cleared': 23}"
+  },
+  {
+   "name": "lines were cleared",
+   "ok": true,
+   "detail": "{'placed': 22, 'cleared': 23}"
+  },
+  {
+   "name": "back button goes to menu",
+   "ok": true,
+   "detail": "{'screen': 0, 'cell': 126.9, 'left': 32.399994, 'top': 673.164, 'tray': 1764.504, 'width': 1080, 'buttons': {2: (974, 233), 3: (540, 1559), 4: (540, 1804), 5: (540, 2049)}}"
+  },
+  {
+   "name": "continue button is offered",
+   "ok": true,
+   "detail": "{2: (974, 233), 3: (540, 1559), 4: (540, 1804), 5: (540, 2049)}"
+  },
+  {
+   "name": "continue gives the same game",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "after closing the app, continue is offered",
+   "ok": true,
+   "detail": "{2: (974, 233), 3: (540, 1559), 4: (540, 1804), 5: (540, 2049)}"
+  },
+  {
+   "name": "after closing the app, the same game returns",
+   "ok": true,
+   "detail": "('1;1111000044000050000005000000000000000000403000004031110044311150;21;1;10;4;17;6;61340;1;1;2;45', '1;1111000044000050000005000000000000000000403000004031110044311150;21;1;10;4;17;6;61340;1;1;2;45')"
+  },
+  {
+   "name": "returns after the home button",
+   "ok": true,
+   "detail": "mCurrentFocus=Window{5fd28f5 u0 com.mygames.gridburst/com.example.gridburst.MainActivity}\n  mFocusedApp=ActivityRecord{adaa686 u0 com.mygames.gridburst/com.example.gridburst.MainActivity t9}"
+  },
+  {
+   "name": "silent when sound is off",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "game ends when nothing fits",
+   "ok": true,
+   "detail": "1;3033500340220553400205630000506120114440201111104011410100000600;12;2;-1;3;23;4;64970;1;0;0;67"
+  },
+  {
+   "name": "play again button appears",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "play again starts fresh",
+   "ok": true,
+   "detail": "1;0000000000000000000000000000000000000000000000000000000000000000;0;6;15;2;19;6;0;0;0;2;0"
+  },
+  {
+   "name": "levels screen opens",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "level 1 opens",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "level 1 can be finished",
+   "ok": true,
+   "detail": "1;0000004000000000000000000000000402200004000000000000000011100000;-1;5;-1;4;-1;5;12460;3;0;2;57"
+  },
+  {
+   "name": "next level button works",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "placing works on a small screen",
+   "ok": true,
+   "detail": "placed"
+  },
+  {
+   "name": "no crash and no freeze",
+   "ok": true,
+   "detail": "[]"
+  },
+  {
+   "name": "sounds really play",
+   "ok": true,
+   "detail": "[]"
+  },
+  {
+   "name": "music plays",
+   "ok": true,
+   "detail": ""
+  }
+ ],
+ "notes": [
+  {
+   "android api": 35
+  },
+  {
+   "screen": "Physical size: 1080x2400 / view width 1080 cell 126.9"
+  },
+  {
+   "moves": {
+    "placed": 22,
+    "cleared": 23
+   }
+  },
+  {
+   "sounds played": {
+    "again": 1,
+    "best": 1,
+    "blast": 8,
+    "blast2": 32,
+    "excellent": 2,
+    "good": 4,
+    "great": 5,
+    "over": 1,
+    "perfect": 5,
+    "pick": 143,
+    "place": 71,
+    "unbelievable": 1,
+    "unexpected": 1,
+    "win": 1
+   }
+  },
+  {
+   "audio warnings": []
+  },
+  {
+   "time the game needs to draw a frame (ms)": "typical 1.1, worst average 3.6, single slowest 87"
+  },
+  {
+   "vibrations recorded by Android": "70"
+  },
+  {
+   "memory": "        TOTAL    63130    54460     1704      260   168632    66325    58371     3732\n           TOTAL PSS:    63130            TOTAL RSS:   168632       TOTAL SWAP PSS:      260"
+  },
+  {
+   "frames": "Applications Graphics Acceleration Info:\nUptime: 407256 Realtime: 407256\n\n** Graphics info for pid 11464 [com.mygames.gridburst] **\n\nStats since: 393589992005ns\nTotal frames rendered: 356\nJanky frames: 237 (66.57%)\nJanky frames (legacy): 356 (100.00%)\n50th percentile: 61ms\n90th percentile: 105ms\n95th percentile: 133ms\n99th percentile: 200ms\nNumber Missed Vsync: 179\nNumber High input latency: 233\nNumber Slow UI thread: 152\nNumber Slow bitmap uploads: 5\nNumber Slow issue draw commands: 237\nNumber Frame deadline missed: 237\nNumber Frame deadline missed (legacy): 242\nHISTOGRAM: 5ms=0 6ms=0 7ms=0 8ms=0 9ms=0 10ms=0 11ms=0 12ms=0 13ms=0 14ms=0 15ms=0 16ms=0 17ms=0 18ms=0 19ms=0 20ms=0 21ms=0 22ms=0 23ms=0 24ms=1 25ms=0 26ms=0 27ms=0 28ms=2 29ms=0 30ms=1 31ms=0 32ms=3 34ms=3 36ms=8 38ms=9 40ms=10 42ms=13 44ms=11 46ms=18 48ms=35 53ms=31 57ms=28 61ms=36 65ms=32 69ms=25 73ms=16 77ms=12 81ms=9 85ms=5 89ms=2 93ms=5 97ms=1 101ms=3 105ms=2 109ms=6 113ms=2 117ms=3 121ms=3 125ms=1 129ms=2 133ms=1 150ms=13 200ms=1 250ms=0 300ms=1 350ms=0 400ms=0 450ms=0 500ms=1 550ms=1 600ms=0 650ms=0 700ms=0 750ms=0 800ms=0 850ms=0 900ms=0 950ms=0 1000ms=0 1050ms=0 1100ms=0 1150ms=0 1200ms=0 1250ms=0 1300ms=0 1350ms=0 1400ms=0 1450ms=0 1500ms=0 1550ms=0 1600ms=0 1650ms=0 1700ms=0 1750ms=0 1800ms=0 1850ms=0 1900ms=0 1950ms=0 2000ms=0 2050ms=0 2100ms=0 2150ms=0 2200ms=0 2250ms=0 2300ms=0 2350ms=0 2400ms=0 2450ms=0 2500ms=0 2550ms=0 2600ms=0 2650ms=0 2700ms=0 2750ms=0 2800ms=0 2850ms=0 2900ms=0 2950ms=0 3000ms=0 3050ms=0 3100ms=0 3150ms=0 3200ms=0 3250ms=0 3300ms=0 3350ms=0 3400ms=0 3450ms=0 3500ms=0 3550ms=0 3600ms=0 3650ms=0 3700ms=0 3750ms=0 3800ms=0 3850ms=0 3900ms=0 3950ms=0 4000ms=0 4050ms=0 4100ms=0 4150ms=0 4200ms=0 4250ms=0 4300ms=0 4350ms=0 4400ms=0 4450ms=0 4500ms=0 4550ms=0 4600ms=0 4650ms=0 4700ms=0 4750ms=0 4800ms=0 4850ms=0 4900ms=0 4950ms=0\n50th gpu percentile: 4950ms\n90th gpu percentile: 4950ms\n95th gpu percentile: 4950ms\n99th gpu percentile: 4950ms"
+  }
+ ]
+}
