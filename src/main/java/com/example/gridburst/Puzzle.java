@@ -129,12 +129,12 @@ final class Puzzle {
 
     // Which word a clearing move has earned. Emptying the whole board is the rarest feat.
     // The bigger words can also be earned by a long run of clears, at set combo numbers.
-    static int praise(int lines, int combo, boolean emptied, boolean snug) {
+    static int praise(int lines, int combo, boolean emptied, boolean bestOfFew) {
         if (emptied) return UNBELIEVABLE;
         if (lines >= 5 || (combo >= 12 && (combo - 12) % 8 == 0)) return UNEXPECTED;
         if (lines == 4 || combo == 8) return EXCELLENT;
         if (lines == 3 || combo == 4) return GREAT;
-        if (snug) return PERFECT;
+        if (bestOfFew) return PERFECT;
         return lines == 2 ? GOOD : -1;
     }
 
@@ -142,7 +142,7 @@ final class Puzzle {
     Move place(int slot, int row, int col) {
         int[][] p = shape(slot);
         if (p == null || over || won || !fits(p, row, col)) return null;
-        boolean snug = snug(p, row, col);
+        boolean best = bestOfFew(slot, row, col);
         Move move = new Move();
         move.colour = pieceColour[slot];
         move.cells = new int[p.length][];
@@ -160,10 +160,10 @@ final class Puzzle {
             misses = 0;
             move.allClear = isEmpty();
             move.bonus = 100L * move.lines * move.lines * combo + (move.allClear ? 3000L * combo : 0);
-            move.tier = praise(move.lines, combo, move.allClear, snug);
+            move.tier = praise(move.lines, combo, move.allClear, best);
         } else {
             if (combo > 0 && ++misses >= COMBO_GRACE) combo = misses = 0;
-            if (snug) move.tier = PERFECT;
+            if (best) move.tier = PERFECT;
         }
         move.combo = combo;
         score += move.points + move.bonus;
@@ -190,20 +190,110 @@ final class Puzzle {
         return moves <= par ? 3 : moves <= par * 17 / 10 ? 2 : 1;
     }
 
-    // True when every side of the piece rests against a block or the wall
-    private boolean snug(int[][] p, int row, int col) {
-        int blocks = 0;
-        for (int[] b : p) {
-            for (int[] d : new int[][]{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
-                int r = row + b[0] + d[0], c = col + b[1] + d[1];
-                boolean own = false;
-                for (int[] q : p) if (row + q[0] == r && col + q[1] == c) own = true;
-                if (own || r < 0 || r >= N || c < 0 || c >= N) continue;
-                if (board[r][c] == 0) return false;
-                blocks++;
+    // ---------- "Perfect": the best of very few places ----------
+
+    /** "Perfect" is possible only when a piece has at most this many places left. */
+    static final int TIGHT = 3;
+    // Places whose worth differs by no more than this count as equally good
+    private static final double SAME = 10;
+
+    /**
+     * True when the piece in this slot had only one to three places to go and (row, col) is the
+     * best of them. With plenty of room there is no "Perfect", and neither is there when all
+     * the places are equally good.
+     */
+    boolean bestOfFew(int slot, int row, int col) {
+        int[][] p = shape(slot);
+        int places = 0;
+        double best = -Double.MAX_VALUE, worst = Double.MAX_VALUE, chosen = 0;
+        for (int r = 0; r < N; r++) {
+            for (int c = 0; c < N; c++) {
+                if (!fits(p, r, c)) continue;
+                if (++places > TIGHT) return false;
+                double worth = worth(slot, r, c);
+                best = Math.max(best, worth);
+                worst = Math.min(worst, worth);
+                if (r == row && c == col) chosen = worth;
             }
         }
-        return blocks >= 2;
+        return places == 1 || (chosen >= best - SAME && best - worst > SAME);
+    }
+
+    /**
+     * How good the board would be after putting the piece here. What matters most comes first:
+     * the other waiting pieces still fit, lines are cleared, and the space left stays usable.
+     */
+    double worth(int slot, int row, int col) {
+        int[][] saved = copy();
+        for (int[] b : shape(slot)) board[row + b[0]][col + b[1]] = 1;
+
+        int stars = 0;
+        for (int r = 0; r < N; r++) {
+            for (int c = 0; c < N; c++) {
+                if (!star[r][c]) continue;
+                boolean fullRow = true, fullCol = true;
+                for (int j = 0; j < N; j++) {
+                    if (board[r][j] == 0) fullRow = false;
+                    if (board[j][c] == 0) fullCol = false;
+                }
+                if (fullRow || fullCol) stars++;
+            }
+        }
+        int lines = removeFull();
+
+        int rest = 0;   // one bit for every other piece still waiting in the tray
+        for (int i = 0; i < 3; i++)
+            if (i != slot && piece[i] >= 0) rest |= 1 << i;
+        int stillFit = mostThatFit(rest);
+
+        int room = 0;   // places left for the big awkward shapes
+        for (int big : new int[]{12, 13, 20, 21, 22, 23, 26}) {
+            for (int r = 0; r < N; r++)
+                for (int c = 0; c < N; c++)
+                    if (fits(SHAPES[big], r, c)) room++;
+        }
+        int holes = 0, edges = 0;
+        for (int r = 0; r < N; r++) {
+            for (int c = 0; c < N; c++) {
+                boolean empty = board[r][c] == 0;
+                if (r + 1 < N && empty != (board[r + 1][c] == 0)) edges++;
+                if (c + 1 < N && empty != (board[r][c + 1] == 0)) edges++;
+                if (empty && (r == 0 || board[r - 1][c] != 0) && (r == N - 1 || board[r + 1][c] != 0)
+                        && (c == 0 || board[r][c - 1] != 0) && (c == N - 1 || board[r][c + 1] != 0)) holes++;
+            }
+        }
+        restore(saved);
+        return 10000.0 * stillFit + 1000 * lines + 500 * stars + 4 * room - 30 * holes - 5 * edges;
+    }
+
+    // The largest number of the waiting pieces that could be placed one after another
+    private int mostThatFit(int waiting) {
+        int most = 0, all = Integer.bitCount(waiting);
+        for (int i = 0; i < 3 && most < all; i++) {
+            if ((waiting & (1 << i)) == 0) continue;
+            int[][] p = shape(i);
+            for (int r = 0; r < N && most < all; r++) {
+                for (int c = 0; c < N && most < all; c++) {
+                    if (!fits(p, r, c)) continue;
+                    int[][] saved = copy();
+                    for (int[] b : p) board[r + b[0]][c + b[1]] = 1;
+                    removeFull();
+                    most = Math.max(most, 1 + mostThatFit(waiting & ~(1 << i)));
+                    restore(saved);
+                }
+            }
+        }
+        return most;
+    }
+
+    private int[][] copy() {
+        int[][] out = new int[N][];
+        for (int r = 0; r < N; r++) out[r] = board[r].clone();
+        return out;
+    }
+
+    private void restore(int[][] saved) {
+        for (int r = 0; r < N; r++) System.arraycopy(saved[r], 0, board[r], 0, N);
     }
 
     private void clearLines(Move move) {

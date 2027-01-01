@@ -17,18 +17,20 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
-      # The signing key is made once and then reused, so new versions install over old ones
-      - uses: actions/cache@v4
+      # Every version must be signed with the same key, or it will not install over the old one
+      - uses: actions/cache/restore@v4
         with:
           path: ~/.blaster/test.keystore
           key: blaster-signing-key-v1
-      - run: |
-          if [ ! -f ~/.blaster/test.keystore ]; then
-            mkdir -p ~/.blaster
-            keytool -genkeypair -keystore ~/.blaster/test.keystore -storepass android -keypass android \
-              -alias blaster -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Blaster Block"
-          fi
+      - run: bash ci/signing-key.sh
+        env:
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
       - run: gradle assembleRelease
+      - name: Make sure this version can install over the old game
+        run: |
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$APKSIGNER" verify --print-certs build/outputs/apk/release/*.apk | tee certs.txt
+          grep -qi "certificate SHA-256 digest: 8eb917260dff" certs.txt
       - uses: actions/upload-artifact@v4
         with:
           name: BlasterBlock-APK
@@ -36,6 +38,6 @@ jobs:
       # Publishes the APK so it can be downloaded directly, without a ZIP
       - run: |
           cp build/outputs/apk/release/*.apk BlasterBlock.apk
-          gh release create "v${{ github.run_number }}" BlasterBlock.apk --title "Blaster Block ${{ github.run_number }}" --notes "Android game" --latest
+          gh release create "v${{ github.run_number }}" BlasterBlock.apk --title "Blaster Block ${{ github.run_number }}" --notes "Android game" --target "${{ github.sha }}" --latest
         env:
           GH_TOKEN: ${{ github.token }}

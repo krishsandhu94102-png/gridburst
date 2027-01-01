@@ -31,7 +31,9 @@ android {
         applicationId 'com.mygames.gridburst'
         minSdk 24
         targetSdk 36
-        versionCode 25
-        versionName '25.0'
+        // Each release build gets the next number, so a new download always counts as newer
+        def build = (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
+        versionCode build
+        versionName "${build}.0"
     }
 }

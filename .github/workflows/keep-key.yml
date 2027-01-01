@@ -1,0 +1,24 @@
+name: Keep the signing key
+# GitHub throws away a cached file that nobody has opened for 7 days, and the signing key
+# must not be lost. This opens it every three days.
+on:
+  schedule:
+    - cron: '17 3 */3 * *'
+  push:
+    branches: [main]
+    paths: ['.github/workflows/keep-key.yml', 'ci/signing-key.sh']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  keep:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/.blaster/test.keystore
+          key: blaster-signing-key-v1
+      - run: bash ci/signing-key.sh
+        env:
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
