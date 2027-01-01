@@ -1,0 +1,80 @@
+01-01 04:08:10.587  1646  1672 I PackageManager.DexOptimizer: Running dexopt (dex2oat) on: /data/app/vmdl468593742.tmp/base.apk pkg=com.mygames.gridburst isa=x86_64 vmSafeMode=false debuggable=false target-filter=interpret-only oatDir = /data/app/vmdl468593742.tmp/oat sharedLibraries=null
+01-01 04:08:10.679  1646  1672 V BackupManagerService: restoreAtInstall pkg=com.mygames.gridburst token=1 restoreSet=0
+01-01 04:08:10.694  1398  1398 E         : Couldn't opendir /data/app/vmdl468593742.tmp: No such file or directory
+01-01 04:08:10.784  1774  4193 W GCM     : Unexpected forwarded intent: Intent { act=android.intent.action.PACKAGE_ADDED dat=package:com.mygames.gridburst flg=0x4000010 cmp=com.google.android.gms/.chimera.PersistentIntentOperationService (has extras) }
+01-01 04:08:10.787  1774  3468 W GCM     : Unexpected forwarded intent: Intent { act=android.intent.action.PACKAGE_ADDED dat=package:com.mygames.gridburst flg=0x4000010 cmp=com.google.android.gms/.chimera.PersistentIntentOperationService (has extras) }
+01-01 04:08:10.799  2370  4196 I UpdateIcingCorporaServi: Updating corpora: APPS=com.mygames.gridburst, CONTACTS=MAYBE
+01-01 04:08:10.867  2115  4199 I ChromeSync: [Sync,SyncIntentOperation] Handling the intent: Intent { act=android.intent.action.PACKAGE_ADDED dat=package:com.mygames.gridburst flg=0x4000010 cmp=com.google.android.gms/.chimera.GmsIntentOperationService (has extras) }.
+01-01 04:08:10.876  2115  4199 I ChromeSync: [Persistence,AffiliationManager] One of affiliation or grouping data for android://QMHElOcI2OOnFbV6_km8bwmfd9G985EM4yd4MDXi3dDayN-KQDT4yEbNOnh9E6jY5Tiz2gMqCObc4tjlTIFOKw==@com.mygames.gridburst/ was not found. Marking affiliation data as stale...
+01-01 04:08:10.878  2115  2574 I FontLog : Package com.mygames.gridburst has no metadata [CONTEXT service_id=132 ]
+01-01 04:08:10.925  4189  4189 E memtrack: Couldn't load memtrack module (No such file or directory)
+01-01 04:08:10.925  4189  4189 E android.os.Debug: failed to load memtrack module: -2
+01-01 04:08:10.939  1646  1967 I ActivityManager: START u0 {flg=0x10000000 cmp=com.mygames.gridburst/com.example.gridburst.MainActivity} from uid 2000 on display 0
+01-01 04:08:11.016  1646  2326 I ActivityManager: Start proc 4222:com.mygames.gridburst/u0a78 for activity com.mygames.gridburst/com.example.gridburst.MainActivity
+01-01 04:08:11.038  4222  4222 W System  : ClassLoader referenced unknown path: /data/app/com.mygames.gridburst-1/lib/x86_64
+01-01 04:08:11.229  4222  4238 E WVMExtractor: Failed to open libwvm.so: dlopen failed: library "libwvm.so" not found
+01-01 04:08:11.343  1400  1400 E OMXNodeInstance: setConfig(5780023:google.vorbis.decoder, ConfigPriority(0x6f800002)) ERROR: Undefined(0x80001001)
+01-01 04:08:11.571  1311  2161 E SurfaceFlinger: ro.sf.lcd_density must be defined as a build property
+01-01 04:08:11.698  4222  4260 E eglCodecCommon: glUtilsParamSize: unknow param 0x00008cdf
+01-01 04:08:11.698  4222  4260 E eglCodecCommon: glUtilsParamSize: unknow param 0x00008824
+01-01 04:08:11.757  4222  4222 D BlasterTest: ui screen=0 cell=116.395325 left=74.4187 top=447.59912 tray=1448.5989 width=1080 2:976,101 4:540,1271 5:540,1530
+01-01 04:08:12.556  1646  1667 I ActivityManager: Displayed com.mygames.gridburst/com.example.gridburst.MainActivity: +1s550ms
+01-01 04:08:12.855  1646  1667 I WindowManager: Destroying surface Surface(name=Starting com.mygames.gridburst) called by com.android.server.wm.WindowStateAnimator.destroySurface:2016 com.android.server.wm.WindowStateAnimator.destroySurfaceLocked:882 com.android.server.wm.WindowState.destroyOrSaveSurface:2100 com.android.server.wm.AppWindowToken.destroySurfaces:363 com.android.server.wm.WindowStateAnimator.finishExit:565 com.android.server.wm.WindowStateAnimator.stepAnimationLocked:491 com.android.server.wm.WindowAnimator.updateWindowsLocked:303 com.android.server.wm.WindowAnimator.animateLocked:704 
+01-01 04:08:13.945  1646  1751 E TaskPersister: File error accessing recents directory (directory doesn't exist?).
+01-01 04:08:16.733  1311  1750 E SurfaceFlinger: ro.sf.lcd_density must be defined as a build property
+01-01 04:08:17.638  4322  4322 E memtrack: Couldn't load memtrack module (No such file or directory)
+01-01 04:08:17.638  4322  4322 E android.os.Debug: failed to load memtrack module: -2
+01-01 04:08:17.761  4222  4222 D BlasterTest: sound pick stream=1 music=true
+01-01 04:08:17.773  4222  4222 D BlasterTest: state over=false won=false game=1;0000000000000000000000000000000000000000000000000000000000000000;12;2;13;5;12;3;0;0;0;2;0
+01-01 04:08:17.775  4222  4222 D BlasterTest: ui screen=2 cell=116.395325 left=74.4187 top=447.59912 tray=1448.5989 width=1080 1:103,101 2:976,101 6:540,1838
+01-01 04:08:18.022  4020  4335 E GmsNativeLibraryLoader: Unable to locate conscrypt_gmscore_jni in dalvik.system.PathClassLoader[DexPathList[[zip file "/system/framework/com.android.location.provider.jar", zip file "/system/framework/com.android.media.remotedisplay.jar", zip file "/system/priv-app/PrebuiltGmsCore/PrebuiltGmsCore.apk"],nativeLibraryDirectories=[/system/priv-app/PrebuiltGmsCore/lib/x86_64, /system/priv-app/PrebuiltGmsCore/PrebuiltGmsCore.apk!/lib/x86_64, /system/lib, /vendor/lib, /system/lib, /vendor/lib]]]
+01-01 04:08:18.022  4020  4335 E GmsNativeLibraryLoader: java.lang.UnsatisfiedLinkError: dlopen failed: "/system/priv-app/PrebuiltGmsCore/PrebuiltGmsCore.apk!/lib/x86_64/libconscrypt_gmscore_jni.so" is 64-bit instead of 32-bit
+01-01 04:08:18.022  4020  4335 E GmsNativeLibraryLoader: 	at java.lang.Runtime.loadLibrary0(Runtime.java:977)
+01-01 04:08:18.022  4020  4335 E GmsNativeLibraryLoader: 	at java.lang.System.loadLibrary(System.java:1530)
+01-01 04:08:18.022  4020  4335 E GmsNativeLibraryLoader: 	at ssl.b(:com.google.android.gms@202414023@20.24.14 (040800-319035315):63)
+01-01 04:08:18.022  4020  4335 E GmsNativeLibraryLoader: 	at com.google.android.gms.common.security.ProviderInstallerImpl.a(:com.google.android.gms@202414023@20.24.14 (040800-319035315):8)
+01-01 04:08:18.022  4020  4335 E GmsNativeLibraryLoader: 	at com.google.android.gms.common.security.ProviderInstallerImpl.insertProvider(:com.google.android.gms@202414023@20.24.14 (040800-319035315):3)
+01-01 04:08:18.022  4020  4335 E GmsNativeLibraryLoader: 	at java.lang.reflect.Method.invoke(Native Method)
+01-01 04:08:18.022  4020  4335 E GmsNativeLibraryLoader: 	at hnk.a(Unknown Source)
+01-01 04:08:18.022  4020  4335 E GmsNativeLibraryLoader: 	at com.google.android.libraries.matchstick.net.SilentRegisterService.onHandleIntent(SourceFile:216)
+01-01 04:08:18.022  4020  4335 E GmsNativeLibraryLoader: 	at android.app.IntentService$ServiceHandler.handleMessage(IntentService.java:68)
+01-01 04:08:18.022  4020  4335 E GmsNativeLibraryLoader: 	at android.os.Handler.dispatchMessage(Handler.java:102)
+01-01 04:08:18.022  4020  4335 E GmsNativeLibraryLoader: 	at android.os.Looper.loop(Looper.java:154)
+01-01 04:08:18.022  4020  4335 E GmsNativeLibraryLoader: 	at android.os.HandlerThread.run(HandlerThread.java:61)
+01-01 04:08:18.022  4020  4335 E ProviderInstaller: Failed to install provider: null
+01-01 04:08:18.022  4020  4335 E MS_RegisterService: Google play services not available
+01-01 04:08:18.022  4020  4335 E MS_RegisterService: fux
+01-01 04:08:18.022  4020  4335 E MS_RegisterService: 	at hnk.a(Unknown Source)
+01-01 04:08:18.022  4020  4335 E MS_RegisterService: 	at com.google.android.libraries.matchstick.net.SilentRegisterService.onHandleIntent(SourceFile:216)
+01-01 04:08:18.022  4020  4335 E MS_RegisterService: 	at android.app.IntentService$ServiceHandler.handleMessage(IntentService.java:68)
+01-01 04:08:18.022  4020  4335 E MS_RegisterService: 	at android.os.Handler.dispatchMessage(Handler.java:102)
+01-01 04:08:18.022  4020  4335 E MS_RegisterService: 	at android.os.Looper.loop(Looper.java:154)
+01-01 04:08:18.022  4020  4335 E MS_RegisterService: 	at android.os.HandlerThread.run(HandlerThread.java:61)
+01-01 04:08:18.537  4222  4222 D BlasterTest: speed average=0.4ms slowest=8ms
+01-01 04:08:19.887  1311  2161 E SurfaceFlinger: ro.sf.lcd_density must be defined as a build property
+01-01 04:08:20.636  4353  4353 E memtrack: Couldn't load memtrack module (No such file or directory)
+01-01 04:08:20.636  4353  4353 E android.os.Debug: failed to load memtrack module: -2
+01-01 04:08:20.667  4222  4222 D BlasterTest: sound pick stream=2 music=true
+01-01 04:08:23.196  4222  4222 D BlasterTest: sound place stream=3 music=true
+01-01 04:08:23.197  4222  4222 D BlasterTest: state over=false won=false game=1;2220000022200000000000000000000000000000000000000000000000000000;-1;2;13;5;12;3;60;0;0;2;1
+01-01 04:08:23.629  4222  4222 D BlasterTest: speed average=0.3ms slowest=5ms
+01-01 04:08:24.773  1311  1320 E SurfaceFlinger: ro.sf.lcd_density must be defined as a build property
+01-01 04:08:25.571  4383  4383 E memtrack: Couldn't load memtrack module (No such file or directory)
+01-01 04:08:25.571  4383  4383 E android.os.Debug: failed to load memtrack module: -2
+01-01 04:08:25.688  4222  4222 D BlasterTest: sound pick stream=4 music=true
+01-01 04:08:25.689  4222  4222 D BlasterTest: ui screen=2 cell=116.395325 left=74.4187 top=447.59912 tray=1448.5989 width=1080 9:980,458 10:540,761 11:540,954 12:540,1148 13:326,1343 14:753,1343
+01-01 04:08:26.658  1311  2161 E SurfaceFlinger: ro.sf.lcd_density must be defined as a build property
+01-01 04:08:27.257  4402  4402 E memtrack: Couldn't load memtrack module (No such file or directory)
+01-01 04:08:27.257  4402  4402 E android.os.Debug: failed to load memtrack module: -2
+01-01 04:08:27.370  4222  4222 D BlasterTest: sound pick stream=5 music=true
+01-01 04:08:27.372  4222  4222 D BlasterTest: ui screen=2 cell=116.395325 left=74.4187 top=447.59912 tray=1448.5989 width=1080 1:103,101 2:976,101 6:540,1838
+01-01 04:08:28.242  3726  3784 E FirebaseInstanceId: Token retrieval failed: INVALID_SENDER
+01-01 04:08:28.581  4416  4416 E memtrack: Couldn't load memtrack module (No such file or directory)
+01-01 04:08:28.581  4416  4416 E android.os.Debug: failed to load memtrack module: -2
+01-01 04:08:28.727  4222  4222 D BlasterTest: ui screen=0 cell=116.395325 left=74.4187 top=447.59912 tray=1448.5989 width=1080 2:976,101 3:540,1209 4:540,1416 5:540,1623
+01-01 04:08:29.502  4222  4222 D BlasterTest: speed average=0.4ms slowest=5ms
+01-01 04:08:30.035  4429  4429 E memtrack: Couldn't load memtrack module (No such file or directory)
+01-01 04:08:30.036  4429  4429 E android.os.Debug: failed to load memtrack module: -2
+01-01 04:08:30.119  4222  4222 D BlasterTest: sound pick stream=6 music=true
+01-01 04:08:30.120  4222  4222 D BlasterTest: ui screen=1 cell=116.395325 left=74.4187 top=447.59912 tray=1448.5989 width=1080 1:103,101 101:202,290
+01-01 04:08:31.692  1311  1750 E SurfaceFlinger: ro.sf.lcd_density must be defined as a build property

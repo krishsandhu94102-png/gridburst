@@ -1,0 +1,65 @@
+{
+ "checks": [
+  {
+   "name": "app installs",
+   "ok": true,
+   "detail": "Performing Streamed Install\nSuccess\n"
+  },
+  {
+   "name": "game is in front",
+   "ok": true,
+   "detail": "mFocusedApp=Token{3dbca31 ActivityRecord{3266d8 u0 com.mygames.gridburst/com.example.gridburst.MainActivity t5}}\n  mCurrentFocus=Window{2199c4c u0 com.mygames.gridburst/com.example.gridburst.MainActivity}\n  mFocusedApp=AppWindowToken{5a57e97 token=Token{3dbca31 ActivityRecord{3266d8 u0 com.mygames.g"
+  },
+  {
+   "name": "play opens a game",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "a block can be placed",
+   "ok": true,
+   "detail": "1;2220000022200000000000000000000000000000000000000000000000000000;-1;2;13;5;12;3;60;0;0;2;1"
+  },
+  {
+   "name": "no crash and no freeze",
+   "ok": true,
+   "detail": "[]"
+  },
+  {
+   "name": "sounds really play",
+   "ok": true,
+   "detail": "[]"
+  },
+  {
+   "name": "music plays",
+   "ok": true,
+   "detail": ""
+  }
+ ],
+ "notes": [
+  {
+   "android api": 24
+  },
+  {
+   "sounds played": {
+    "pick": 5,
+    "place": 1
+   }
+  },
+  {
+   "audio warnings": []
+  },
+  {
+   "time the game needs to draw a frame (ms)": "typical 0.4, worst average 0.4, single slowest 8"
+  },
+  {
+   "vibrations recorded by Android": "0"
+  },
+  {
+   "memory": "        TOTAL    49878    45924      584        0    62918    54850     8067\n               TOTAL:    49878       TOTAL SWAP PSS:        0"
+  },
+  {
+   "frames": "Applications Graphics Acceleration Info:\nUptime: 89111 Realtime: 89112\n\n** Graphics info for pid 4222 [com.mygames.gridburst] **\n\nStats since: 68174600000ns\nTotal frames rendered: 426\nJanky frames: 426 (100.00%)\n50th percentile: 81ms\n90th percentile: 113ms\n95th percentile: 121ms\n99th percentile: 150ms\nNumber Missed Vsync: 422\nNumber High input latency: 51\nNumber Slow UI thread: 248\nNumber Slow bitmap uploads: 12\nNumber Slow issue draw commands: 426\nHISTOGRAM: 5ms=0 6ms=0 7ms=0 8ms=0 9ms=0 10ms=0 11ms=0 12ms=0 13ms=0 14ms=0 15ms=0 16ms=0 17ms=0 18ms=0 19ms=0 20ms=0 21ms=0 22ms=0 23ms=0 24ms=0 25ms=0 26ms=0 27ms=0 28ms=0 29ms=0 30ms=0 31ms=0 32ms=0 34ms=0 36ms=0 38ms=0 40ms=0 42ms=0 44ms=0 46ms=1 48ms=1 53ms=1 57ms=2 61ms=14 65ms=22 69ms=38 73ms=55 77ms=51 81ms=50 85ms=35 89ms=38 93ms=15 97ms=20 101ms=13 105ms=16 109ms=11 113ms=10 117ms=5 121ms=9 125ms=3 129ms=6 133ms=3 150ms=4 200ms=1 250ms=0 300ms=0 350ms=0 400ms=0 450ms=0 500ms=0 550ms=0 600ms=0 650ms=0 700ms=0 750ms=0 800ms=1 850ms=1 900ms=0 950ms=0 1000ms=0 1050ms=0 1100ms=0 1150ms=0 1200ms=0 1250ms=0 1300ms=0 1350ms=0 1400ms=0 1450ms=0 1500ms=0 1550ms=0 1600ms=0 1650ms=0 1700ms=0 1750ms=0 1800ms=0 1850ms=0 1900ms=0 1950ms=0 2000ms=0 2050ms=0 2100ms=0 2150ms=0 2200ms=0 2250ms=0 2300ms=0 2350ms=0 2400ms=0 2450ms=0 2500ms=0 2550ms=0 2600ms=0 2650ms=0 2700ms=0 2750ms=0 2800ms=0 2850ms=0 2900ms=0 2950ms=0 3000ms=0 3050ms=0 3100ms=0 3150ms=0 3200ms=0 3250ms=0 3300ms=0 3350ms=0 3400ms=0 3450ms=0 3500ms=0 3550ms=0 3600ms=0 3650ms=0 3700ms=0 3750ms=0 3800ms=0 3850ms=0 3900ms=0 3950ms=0 4000ms=0 4050ms=0 4100ms=0 4150ms=0 4200ms=0 4250ms=0 4300ms=0 4350ms=0 4400ms=0 4450ms=0 4500ms=0 4550ms=0 4600ms=0 4650ms=0 4700ms=0 4750ms=0 4800ms=0 4850ms=0 4900ms=0 4950ms=0\n\nCaches:\nCurrent memory usage / total memory usage (bytes):\n  TextureCache         19644160 / 75497472\n  LayerCache                  0 / 50331648 (numLayers = 0)\n  Layers total          0 (numLayers = 0)\n  RenderBufferCache           0 /  8388608"
+  }
+ ]
+}
